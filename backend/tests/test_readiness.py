@@ -90,6 +90,7 @@ def test_readiness_never_equates_http_health_with_prediction_readiness() -> None
         "model",
         "prediction_ready",
         "prediction_bases",
+        "staged_document_prediction_policy",
         "strongest_ready_basis",
     }
     assert body["strongest_ready_basis"] is None
@@ -98,6 +99,34 @@ def test_readiness_never_equates_http_health_with_prediction_readiness() -> None
         "best_available_foiarchive_bm25_v1",
         "best_available_foiarchive_v1",
         "paper_exact_v1",
+    }
+
+
+@pytest.mark.parametrize("invalid_fraction", ["0", "1.01"])
+def test_staged_document_prediction_policy_rejects_invalid_fraction(
+    invalid_fraction: str,
+) -> None:
+    with pytest.raises(ValueError):
+        Settings(bm25_stage_target_fraction=invalid_fraction)
+
+
+def test_staged_document_prediction_policy_is_exposed_by_readiness() -> None:
+    settings = Settings(
+        bm25_stage_target_fraction="0.50",
+        bm25_stage_max_predictions_per_document=18,
+    )
+
+    async def request_readiness():
+        transport = ASGITransport(app=create_app(settings))
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            return await client.get("/v1/readiness")
+
+    response = asyncio.run(request_readiness())
+
+    assert response.status_code == 200
+    assert response.json()["staged_document_prediction_policy"] == {
+        "target_fraction": "0.50",
+        "max_predictions_per_document": 18,
     }
 
 

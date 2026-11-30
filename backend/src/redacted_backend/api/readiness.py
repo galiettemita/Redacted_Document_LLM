@@ -22,6 +22,7 @@ from redacted_backend.domain.readiness import (
     BasisReadiness,
     ComponentReadiness,
     ReadinessResponse,
+    StagedDocumentPredictionPolicy,
     verify_best_available_corpus_readiness,
     verify_corpus_readiness,
     verify_staged_bm25_readiness,
@@ -79,6 +80,12 @@ def create_readiness_router(
             model=model,
             prediction_ready=strongest is not None,
             prediction_bases=prediction_bases,
+            staged_document_prediction_policy=StagedDocumentPredictionPolicy(
+                target_fraction=settings.bm25_stage_target_fraction,
+                max_predictions_per_document=(
+                    settings.bm25_stage_max_predictions_per_document
+                ),
+            ),
             strongest_ready_basis=strongest,
         )
 

@@ -1,4 +1,5 @@
 from pydantic import BaseModel, ConfigDict
+from decimal import Decimal
 
 from redacted_backend.corpus.best_available import (
     BEST_AVAILABLE_BM25_INDEX_NAME,
@@ -37,6 +38,13 @@ class BasisReadiness(BaseModel):
     detail: str
 
 
+class StagedDocumentPredictionPolicy(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    target_fraction: Decimal
+    max_predictions_per_document: int
+
+
 class ReadinessResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -47,6 +55,7 @@ class ReadinessResponse(BaseModel):
     model: ComponentReadiness
     prediction_ready: bool
     prediction_bases: dict[PredictionBasis, BasisReadiness]
+    staged_document_prediction_policy: StagedDocumentPredictionPolicy
     strongest_ready_basis: PredictionBasis | None
 
 

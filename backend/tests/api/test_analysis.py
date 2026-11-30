@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from threading import Barrier
 from uuid import UUID
@@ -37,6 +38,31 @@ class RecordingDispatcher:
 
     def dispatch(self, job_id: UUID) -> None:
         self.job_ids.append(job_id)
+
+
+@pytest.mark.parametrize(
+    ("passage_count", "target_fraction", "maximum", "expected"),
+    [
+        (1, "0.50", 18, 1),
+        (3, "0.50", 18, 2),
+        (36, "0.50", 18, 18),
+        (37, "0.50", 18, 18),
+        (12, "1.0", 1, 1),
+    ],
+)
+def test_staged_document_prediction_limit_uses_decimal_ceiling_and_maximum(
+    passage_count: int,
+    target_fraction: str,
+    maximum: int,
+    expected: int,
+) -> None:
+    limit = getattr(analysis_domain, "staged_document_prediction_limit", None)
+    assert limit is not None
+    assert limit(
+        passage_count,
+        Decimal(target_fraction),
+        maximum,
+    ) == expected
 
 
 def test_selected_staged_limit_allows_one_active_passage_at_a_time(

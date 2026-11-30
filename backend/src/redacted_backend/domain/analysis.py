@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import ROUND_CEILING, Decimal
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
@@ -83,3 +84,22 @@ class AnalysisEventRecord(BaseModel):
     event_type: str = Field(min_length=1)
     payload: dict[str, Any]
     created_at: datetime
+
+
+def staged_document_prediction_limit(
+    passage_count: int,
+    target_fraction: Decimal,
+    maximum: int,
+) -> int:
+    if passage_count <= 0:
+        return 0
+    if target_fraction <= 0 or target_fraction > 1:
+        raise ValueError("target_fraction must be greater than zero and at most one")
+    if maximum < 1:
+        raise ValueError("maximum must be positive")
+    proportional = int(
+        (Decimal(passage_count) * target_fraction).to_integral_value(
+            rounding=ROUND_CEILING
+        )
+    )
+    return min(maximum, max(1, proportional))

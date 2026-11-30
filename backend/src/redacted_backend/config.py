@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     allow_paper_exact_calls: bool = False
     provider_spend_cap_usd: Decimal | None = Field(default=None, gt=0)
     staged_bm25_spend_cap_usd: Decimal | None = Field(default=None, gt=0)
+    bm25_stage_target_fraction: Decimal = Field(
+        default=Decimal("1.0"),
+        gt=0,
+        le=1,
+    )
     bm25_stage_max_predictions_per_document: int = Field(default=1, ge=1)
     worker_heartbeat_key: str = "redacted:analysis-worker:heartbeat"
     worker_heartbeat_ttl_seconds: int = 30
