@@ -174,15 +174,15 @@ Expected: backend and frontend suites, typecheck, build, Compose validation, and
 
 Set only these untracked values: `REDACTED_STAGED_BM25_SPEND_CAP_USD=20.00`, `REDACTED_BM25_STAGE_TARGET_FRACTION=0.50`, and `REDACTED_BM25_STAGE_MAX_PREDICTIONS_PER_DOCUMENT=18`. Preserve the real key and all unrelated settings.
 
-- [ ] **Step 4: Rebuild/recreate backend and worker and restart the existing frontend service**
+- [x] **Step 4: Rebuild/recreate backend and worker and restart the existing frontend service**
 
 Run the repository's current Compose and launchd workflow. Do not upload a document or call any scheduling/provider endpoint during deployment.
 
-- [ ] **Step 5: Verify the live no-spend deployment**
+- [x] **Step 5: Verify the live no-spend deployment**
 
 Assert API/worker/OpenSearch health, staged strongest basis, readiness policy `0.50/18`, effective cap configuration without printing the key, frontend HTTP availability, unchanged spend ledger, live dense runner/finalizer/activator PIDs, and a no-op successful supervisor pass.
 
-- [ ] **Step 6: Update checklist, commit, and push**
+- [x] **Step 6: Update checklist, commit, and push**
 
 ```bash
 git add compose.yaml .env.example README.md CHECKLIST.md docs/superpowers/specs/2026-11-29-staged-half-document-predictions-design.md docs/superpowers/plans/2026-11-29-staged-half-document-predictions.md
@@ -190,6 +190,6 @@ git commit -m "docs: ship staged half-document rollout"
 git push origin main
 ```
 
-- [ ] **Step 7: Continue dense checkpoint monitoring**
+- [x] **Step 7: Continue dense checkpoint monitoring**
 
 Verify the latest published embedding checksum and contiguous chain, then roll the publication monitor forward without restarting the encoder.
