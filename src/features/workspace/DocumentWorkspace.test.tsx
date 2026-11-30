@@ -919,7 +919,7 @@ describe('DocumentWorkspace', () => {
       expect.any(AbortSignal),
       'best_available_foiarchive_bm25_v1',
     )
-    expect(screen.getByRole('button', {
+    expect(await screen.findByRole('button', {
       name: 'Predict remaining available passages',
     })).toBeDisabled()
   })
@@ -973,7 +973,7 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText('One recovered staged prediction.')).toBeInTheDocument()
-    expect(screen.getByRole('button', {
+    expect(await screen.findByRole('button', {
       name: 'Predict remaining available passages',
     })).toBeEnabled()
   })
@@ -1264,7 +1264,7 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText('Stored full prediction.')).toBeInTheDocument()
-    expect(screen.getByRole('button', {
+    expect(await screen.findByRole('button', {
       name: 'Predict remaining passages',
     })).toBeEnabled()
   })
