@@ -76,10 +76,10 @@ def test_selected_staged_limit_allows_one_active_passage_at_a_time(
         dispatcher=dispatcher,
     )
 
-    selected = _schedule(app, second.id, second.revision, "selected-second")
-    replay = _schedule(app, second.id, second.revision, "selected-second")
+    selected = _schedule(app, first.id, first.revision, "selected-first")
+    replay = _schedule(app, first.id, first.revision, "selected-first")
     blocked_while_active = _schedule(
-        app, first.id, first.revision, "first-while-second-active"
+        app, second.id, second.revision, "second-while-first-active"
     )
 
     assert selected["prediction_basis"] == (
@@ -101,13 +101,13 @@ def test_selected_staged_limit_allows_one_active_passage_at_a_time(
         completed.status = "complete"
         completed.stage = "complete"
 
-    next_selected = _schedule(app, first.id, first.revision, "selected-first-next")
+    next_selected = _schedule(app, second.id, second.revision, "selected-second-next")
 
-    assert next_selected["status"] == "queued"
+    assert next_selected["status"] == "blocked"
+    assert next_selected["blockers"][0]["component"] == "staged_prediction_limit"
     assert dispatcher.job_ids == [
         UUID(selected["id"]),
         UUID(selected["id"]),
-        UUID(next_selected["id"]),
     ]
     with app.state.database.session_factory() as session:
         jobs = session.scalars(
@@ -116,6 +116,157 @@ def test_selected_staged_limit_allows_one_active_passage_at_a_time(
             )
         ).all()
     assert len(jobs) == 3
+
+
+def test_expected_staged_basis_schedules_ceiling_half_in_document_order(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=18,
+        fraction="0.50",
+    )
+    third = _add_prepared_passage(app, document.id, monkeypatch, 3)
+
+    response = _schedule_staged_document(app, document.id, "staged-half-three")
+
+    assert response.status_code == 202
+    result = response.json()
+    assert [job["passage_id"] for job in result["accepted_jobs"]] == [
+        str(first.id),
+        str(second.id),
+    ]
+    assert result["deferred_passage_ids"] == [str(third.id)]
+    assert {job["prediction_basis"] for job in result["accepted_jobs"]} == {
+        PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
+    }
+    assert dispatcher.job_ids == [
+        UUID(job["id"]) for job in result["accepted_jobs"]
+    ]
+
+
+def test_expected_staged_basis_caps_a_37_passage_document_at_18(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, _first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=18,
+        fraction="0.50",
+    )
+    for index in range(3, 38):
+        _add_prepared_passage(app, document.id, monkeypatch, index)
+
+    response = _schedule_staged_document(app, document.id, "staged-cap-37")
+
+    assert response.status_code == 202
+    result = response.json()
+    assert len(result["accepted_jobs"]) == 18
+    assert len(result["deferred_passage_ids"]) == 19
+    assert len(dispatcher.job_ids) == 18
+
+
+def test_expected_staged_basis_rejects_a_readiness_upgrade_before_dispatch(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, _first, _second = _full_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+    )
+
+    response = _schedule_staged_document(app, document.id, "staged-after-upgrade")
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "prediction_basis_changed"
+    assert dispatcher.job_ids == []
+    with app.state.database.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 0
+
+
+def test_expected_staged_basis_filters_recovery_and_counts_outside_completion(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=18,
+        fraction="0.50",
+    )
+    third = _add_prepared_passage(app, document.id, monkeypatch, 3)
+    with app.state.database.session_factory() as session, session.begin():
+        repository = AnalysisJobRepository(session)
+        outside = repository.schedule(
+            passage_id=third.id,
+            document_id=document.id,
+            passage_revision=third.revision,
+            idempotency_key="older-outside-staged",
+            blockers=[],
+            prediction_basis=PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1,
+        )
+        outside_model = session.get(AnalysisJob, str(outside.id))
+        assert outside_model is not None
+        outside_model.status = "complete"
+        outside_model.stage = "complete"
+        full = repository.schedule(
+            passage_id=second.id,
+            document_id=document.id,
+            passage_revision=second.revision,
+            idempotency_key="newer-full-result",
+            blockers=[],
+            prediction_basis=PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_V1,
+        )
+        full_model = session.get(AnalysisJob, str(full.id))
+        assert full_model is not None
+        full_model.status = "complete"
+        full_model.stage = "complete"
+
+    response = _schedule_staged_document(app, document.id, "recover-staged-only")
+
+    assert response.status_code == 202
+    result = response.json()
+    assert {job["prediction_basis"] for job in result["accepted_jobs"]} == {
+        PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
+    }
+    assert {job["passage_id"] for job in result["accepted_jobs"]} == {
+        str(first.id),
+        str(third.id),
+    }
+    assert result["deferred_passage_ids"] == [str(second.id)]
+    assert len(dispatcher.job_ids) == 1
+
+
+def test_stale_selected_request_cannot_bypass_staged_ordered_half(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, _first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=18,
+        fraction="0.50",
+    )
+    third = _add_prepared_passage(app, document.id, monkeypatch, 3)
+
+    selected = _schedule(app, third.id, third.revision, "stale-third-selected")
+
+    assert selected["status"] == "blocked"
+    assert selected["blockers"][0]["component"] == "staged_prediction_limit"
+    assert dispatcher.job_ids == []
 
 
 def test_document_schedule_accepts_the_first_passage_and_defers_the_rest(
@@ -1295,6 +1446,7 @@ def _staged_app(
     *,
     dispatcher: RecordingDispatcher,
     limit: int = 1,
+    fraction: str = "1.0",
 ):
     ready = ComponentReadiness(ready=True, detail="ready")
     unavailable = ComponentReadiness(ready=False, detail="not configured")
@@ -1323,6 +1475,7 @@ def _staged_app(
             "allow_best_available_calls": False,
             "allow_paper_exact_calls": False,
             "staged_bm25_spend_cap_usd": "10.00",
+            "bm25_stage_target_fraction": fraction,
             "bm25_stage_max_predictions_per_document": limit,
         },
     )
@@ -1341,6 +1494,46 @@ def _staged_app(
         )
         assert prepared.status_code == 200
     return app, document, first, second
+
+
+def _add_prepared_passage(app, document_id, monkeypatch, index: int):
+    with app.state.database.session_factory() as session, session.begin():
+        passage = PassageRepository(session).create(
+            document_id=document_id,
+            label=f"Passage {index}",
+            page_number=1,
+            rects=[
+                PassageRect(
+                    x=0.5,
+                    y=min(0.95, 0.5 + index / 100),
+                    width=0.2,
+                    height=0.01,
+                )
+            ],
+            source=PassageSource.MANUAL,
+        )
+    install_fake_preparation(monkeypatch, calls=[])
+    prepared = asyncio.run(
+        request(app, "POST", f"/v1/passages/{passage.id}:prepare-context")
+    )
+    assert prepared.status_code == 200
+    return passage
+
+
+def _schedule_staged_document(app, document_id, key: str):
+    return asyncio.run(
+        request(
+            app,
+            "POST",
+            f"/v1/documents/{document_id}/analysis",
+            headers={"Idempotency-Key": key},
+            json={
+                "expected_prediction_basis": (
+                    PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
+                )
+            },
+        )
+    )
 
 
 def _full_app(

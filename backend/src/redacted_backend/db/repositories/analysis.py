@@ -283,7 +283,7 @@ class AnalysisJobRepository:
         if str(passage_id) not in eligible_ids:
             return _staged_limit_blocker()
         consuming = self._session.scalar(
-            select(func.count())
+            select(func.count(func.distinct(AnalysisJob.passage_id)))
             .select_from(AnalysisJob)
             .where(
                 AnalysisJob.document_id == str(document_id),
@@ -302,40 +302,25 @@ class AnalysisJobRepository:
             return _staged_limit_blocker()
         return None
 
-    def selected_staged_prediction_blocker(
+    def prepared_staged_passage_count(
         self,
-        *,
         document_id: UUID | str,
-        passage_id: UUID | str,
-        idempotency_key: str,
-        limit: int,
-    ) -> AnalysisBlocker | None:
-        existing = self._session.scalar(
-            select(AnalysisJob.id).where(
-                AnalysisJob.passage_id == str(passage_id),
-                AnalysisJob.idempotency_key == idempotency_key,
+    ) -> int:
+        count = self._session.scalar(
+            select(func.count(func.distinct(Passage.id)))
+            .select_from(Passage)
+            .join(
+                VisibleExampleArtifact,
+                VisibleExampleArtifact.passage_id == Passage.id,
             )
-        )
-        if existing is not None:
-            return None
-        active = self._session.scalar(
-            select(func.count())
-            .select_from(AnalysisJob)
             .where(
-                AnalysisJob.document_id == str(document_id),
-                AnalysisJob.prediction_basis
-                == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value,
-                AnalysisJob.status.in_(
-                    (
-                        AnalysisStatus.QUEUED.value,
-                        AnalysisStatus.RUNNING.value,
-                    )
-                ),
+                Passage.document_id == str(document_id),
+                Passage.status != "deleted",
+                VisibleExampleArtifact.passage_revision == Passage.revision,
+                VisibleExampleArtifact.invalidated_at.is_(None),
             )
         )
-        if int(active or 0) >= limit:
-            return _staged_limit_blocker()
-        return None
+        return int(count or 0)
 
     def start(self, job_id: UUID | str) -> AnalysisJobRecord | None:
         model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)

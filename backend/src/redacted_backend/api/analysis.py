@@ -34,6 +34,7 @@ from redacted_backend.domain.analysis import (
     DocumentAnalysisScheduleResult,
     DocumentAnalysisState,
     PredictionBasis,
+    staged_document_prediction_limit,
 )
 from redacted_backend.domain.readiness import BasisReadiness, ComponentReadiness
 from redacted_backend.jobs.queue import AnalysisDispatcher
@@ -130,7 +131,10 @@ def create_analysis_router(
                     PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_V1,
                     PredictionBasis.PAPER_EXACT_V1,
                 }
-                if expected_basis is not None and expected_basis not in full_bases:
+                document_bases = full_bases | {
+                    PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
+                }
+                if expected_basis is not None and expected_basis not in document_bases:
                     raise HTTPException(
                         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail={"code": "invalid_full_prediction_basis"},
@@ -153,11 +157,15 @@ def create_analysis_router(
                                 ),
                             },
                         )
-                    incomplete_passage_ids = [
-                        passage.id
-                        for passage in passages
-                        if passage.id not in matching_passage_ids
-                    ]
+                    incomplete_passage_ids = (
+                        [
+                            passage.id
+                            for passage in passages
+                            if passage.id not in matching_passage_ids
+                        ]
+                        if expected_basis in full_bases
+                        else []
+                    )
                     if incomplete_passage_ids:
                         raise HTTPException(
                             status_code=status.HTTP_409_CONFLICT,
@@ -292,6 +300,11 @@ def create_analysis_router(
                     job.passage_id: job
                     for job in recovered
                 }
+                staged_limit = staged_document_prediction_limit(
+                    len(passages),
+                    settings.bm25_stage_target_fraction,
+                    settings.bm25_stage_max_predictions_per_document,
+                )
                 deferred: list[UUID] = []
                 readiness_blockers: list[AnalysisBlocker] = []
                 for passage in passages:
@@ -315,7 +328,7 @@ def create_analysis_router(
                             document_id=document_id,
                             passage_id=passage.id,
                             idempotency_key=passage_key,
-                            limit=settings.bm25_stage_max_predictions_per_document,
+                            limit=staged_limit,
                         )
                         if limit_blocker is not None:
                             blockers.append(limit_blocker)
@@ -476,11 +489,18 @@ def create_analysis_router(
                     == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
                     and not blockers
                 ):
-                    limit_blocker = repository.selected_staged_prediction_blocker(
+                    staged_limit = staged_document_prediction_limit(
+                        repository.prepared_staged_passage_count(
+                            passage.document_id
+                        ),
+                        settings.bm25_stage_target_fraction,
+                        settings.bm25_stage_max_predictions_per_document,
+                    )
+                    limit_blocker = repository.staged_prediction_blocker(
                         document_id=passage.document_id,
                         passage_id=passage.id,
                         idempotency_key=idempotency_key,
-                        limit=settings.bm25_stage_max_predictions_per_document,
+                        limit=staged_limit,
                     )
                     if limit_blocker is not None:
                         blockers.append(limit_blocker)
