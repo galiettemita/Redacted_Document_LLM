@@ -44,25 +44,25 @@
 - Produces: `Settings.bm25_stage_target_fraction: Decimal` with `0 < value <= 1`, default `1.0`.
 - Produces: `ReadinessResponse.staged_document_prediction_policy` containing `target_fraction` and `max_predictions_per_document`.
 
-- [ ] **Step 1: Write failing boundary and readiness tests**
+- [x] **Step 1: Write failing boundary and readiness tests**
 
 Add literal assertions for `N=1`, `N=3 -> 2`, `N=36 -> 18`, `N=37 -> 18`, maximum `1` with default fraction `1.0`, settings rejection of `0` and values above `1`, and readiness JSON exposing the configured policy.
 
-- [ ] **Step 2: Run the focused tests and verify RED**
+- [x] **Step 2: Run the focused tests and verify RED**
 
 Run: `cd backend && uv run pytest -q tests/test_readiness.py tests/api/test_analysis.py -k 'staged_document_prediction_limit or staged_document_prediction_policy'`
 
 Expected: FAIL because the setting, helper, and response field do not exist.
 
-- [ ] **Step 3: Implement the policy and response models**
+- [x] **Step 3: Implement the policy and response models**
 
 Use `Decimal` plus ceiling arithmetic without binary-float rounding. Keep the readiness policy informational; server scheduling remains authoritative.
 
-- [ ] **Step 4: Run the focused tests and verify GREEN**
+- [x] **Step 4: Run the focused tests and verify GREEN**
 
 Run the Step 2 command; expect PASS.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/redacted_backend/config.py backend/src/redacted_backend/domain/analysis.py backend/src/redacted_backend/domain/readiness.py backend/src/redacted_backend/api/readiness.py backend/tests/test_readiness.py backend/tests/api/test_analysis.py
@@ -83,25 +83,25 @@ git push origin main
 - Produces: document scheduling with `expected_prediction_basis=best_available_foiarchive_bm25_v1`, basis-filtered recovery, incompatible-active rejection, and partial accepted/deferred results.
 - Produces: selected staged scheduling governed by the same ordered eligibility and queued/running/complete total.
 
-- [ ] **Step 1: Write failing scheduler tests**
+- [x] **Step 1: Write failing scheduler tests**
 
 Cover a three-passage `0.50` run accepting the first two; a 37-passage run capped at 18; zero jobs/dispatches after a readiness shift; incompatible active full job; basis-filtered recovery; a completed staged job outside the prefix; failed/cancelled slot replacement; exact-key replay; and stale selected requests that attempt to exceed or bypass the policy.
 
-- [ ] **Step 2: Run the focused tests and verify RED**
+- [x] **Step 2: Run the focused tests and verify RED**
 
 Run: `cd backend && uv run pytest -q tests/api/test_analysis.py tests/integration/test_staged_bm25_loopback.py`
 
 Expected: new tests FAIL because staged expected-basis pinning and proportional enforcement are absent.
 
-- [ ] **Step 3: Implement minimal scheduling changes**
+- [x] **Step 3: Implement minimal scheduling changes**
 
 Allow the staged basis in `ScheduleDocumentAnalysisRequest`, calculate the effective limit once under the document lock, filter recovered jobs by basis, reject active jobs outside the expected basis, preserve strict full-basis atomicity, and reuse one repository blocker for selected and document staged requests.
 
-- [ ] **Step 4: Run the focused tests and verify GREEN**
+- [x] **Step 4: Run the focused tests and verify GREEN**
 
 Run the Step 2 command; expect PASS and zero provider traffic.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add backend/src/redacted_backend/api/analysis.py backend/src/redacted_backend/db/repositories/analysis.py backend/tests/api/test_analysis.py backend/tests/integration/test_staged_bm25_loopback.py
@@ -121,25 +121,25 @@ git push origin main
 - Consumes: readiness staged policy and staged expected-basis document scheduling from Tasks 1–2.
 - Produces: `readyDocumentPredictionBasis(...)`, staged target derivation, partial staged response validation, and **Predict available passages** / **Predict remaining available passages** behavior.
 
-- [ ] **Step 1: Write failing client and workspace tests**
+- [x] **Step 1: Write failing client and workspace tests**
 
 Prove the client sends the staged expected basis; staged readiness shows the bulk action; one click streams multiple staged results; completed staged coverage disables the exhausted action after refresh; partial completion shows remaining copy; full readiness still shows strict all/remaining copy; and every malformed partial-response class in Review Focus opens no SSE stream.
 
-- [ ] **Step 2: Run frontend tests and verify RED**
+- [x] **Step 2: Run frontend tests and verify RED**
 
 Run: `npm test -- --run src/services/backendApi.test.ts src/features/workspace/DocumentWorkspace.test.tsx`
 
 Expected: new tests FAIL because staged readiness remains selected-passage-only.
 
-- [ ] **Step 3: Implement the minimal staged document UI path**
+- [x] **Step 3: Implement the minimal staged document UI path**
 
 Keep full validation strict with no deferred IDs. Add a staged validator that requires accepted/deferred to form one complete disjoint partition and binds every accepted job to the current revision and staged basis. Derive the target from readiness policy and current detected passage count; do not duplicate server eligibility logic.
 
-- [ ] **Step 4: Run frontend tests and verify GREEN**
+- [x] **Step 4: Run frontend tests and verify GREEN**
 
 Run the Step 2 command; expect PASS with no warnings.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add src/services/backendApi.ts src/services/backendApi.test.ts src/features/workspace/DocumentWorkspace.tsx src/features/workspace/DocumentWorkspace.test.tsx
