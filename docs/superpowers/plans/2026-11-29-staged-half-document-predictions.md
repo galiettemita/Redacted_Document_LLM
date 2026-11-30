@@ -160,17 +160,17 @@ git push origin main
 - Consumes: completed Tasks 1–3.
 - Produces: local `target_fraction=0.50`, maximum `18`, effective provider cap `$20.00`, rebuilt backend/worker, restarted frontend, and verified live staged readiness.
 
-- [ ] **Step 1: Add committed configuration defaults and documentation**
+- [x] **Step 1: Add committed configuration defaults and documentation**
 
 Pass `REDACTED_BM25_STAGE_TARGET_FRACTION` to backend and worker, document the default `1.0`, and describe the configured 50%/18 rollout and immutable $20 ledger ceiling without promising 18 completed predictions.
 
-- [ ] **Step 2: Run complete verification before deployment**
+- [x] **Step 2: Run complete verification before deployment**
 
 Run: `cd backend && uv run pytest -q`; `npm test -- --run`; `npm run typecheck`; `npm run build`; `docker compose config --quiet`; `git diff --check`.
 
 Expected: backend and frontend suites, typecheck, build, Compose validation, and diff check all pass.
 
-- [ ] **Step 3: Configure the authorized local runtime without exposing secrets**
+- [x] **Step 3: Configure the authorized local runtime without exposing secrets**
 
 Set only these untracked values: `REDACTED_STAGED_BM25_SPEND_CAP_USD=20.00`, `REDACTED_BM25_STAGE_TARGET_FRACTION=0.50`, and `REDACTED_BM25_STAGE_MAX_PREDICTIONS_PER_DOCUMENT=18`. Preserve the real key and all unrelated settings.
 

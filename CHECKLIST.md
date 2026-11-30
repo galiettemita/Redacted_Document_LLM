@@ -213,6 +213,7 @@
         - [x] Configure the ignored cumulative $10.00 ceiling and verify the deployed staged basis is operational against all 14,549,269 BM25 passages while both paid-call switches remain false.
         - [x] Enable only the master and staged approvals locally, verify staged readiness is selected against all 14,549,269 BM25 passages, and confirm readiness leaves the durable ledger at $0 with zero provider claims.
         - [x] Serve the merged `main` frontend under a durable macOS `launchd` job at `http://127.0.0.1:5173`, verify its backend proxy reports the staged path ready, and leave it waiting for the user's real PDF.
+        - [ ] Deploy the authorized cumulative $20 staged rollout so one document action targets 50% of prepared passages, capped at 18 and the remaining durable budget, with exact-basis refresh recovery and fail-closed partial-response validation.
         - [x] Complete and verify the first authorized two-stage provider prediction after the user uploads a real PDF and selects **Predict**.
           - [x] Persist completed job `9e975b99-43c8-4e25-926d-2b35c43780a0` and ordered prediction event 35 for passage revision 1, with the real archive-assisted result available for replay.
           - [x] Diagnose the missing UI result as browser fan-out discarding one accepted job when sibling passages were truthfully deferred by the one-prediction document limit.
