@@ -42,6 +42,10 @@ const readiness: BackendReadiness = {
       detail: 'corpus: not configured',
     },
   },
+  staged_document_prediction_policy: {
+    target_fraction: '0.50',
+    max_predictions_per_document: 18,
+  },
   strongest_ready_basis: 'best_available_foiarchive_bm25_v1',
 }
 
@@ -309,6 +313,31 @@ describe('BackendApi', () => {
         }),
         signal: controller.signal,
       },
+    )
+  })
+
+  it('pins a staged document schedule to the staged prediction basis', async () => {
+    const result = {
+      document_id: documentRecord.id,
+      accepted_jobs: [queuedAnalysis],
+      deferred_passage_ids: ['44444444-4444-4444-8444-444444444444'],
+      blockers: [],
+    }
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(jsonResponse(result, 202))
+    const api = createBackendApi(fetchMock)
+
+    await api.scheduleDocumentAnalysis(documentRecord.id, {
+      idempotencyKey: 'staged-document-analysis',
+      expectedPredictionBasis: 'best_available_foiarchive_bm25_v1',
+    })
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `/v1/documents/${documentRecord.id}/analysis`,
+      expect.objectContaining({
+        body: JSON.stringify({
+          expected_prediction_basis: 'best_available_foiarchive_bm25_v1',
+        }),
+      }),
     )
   })
 

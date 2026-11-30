@@ -20,6 +20,10 @@ export interface BackendReadiness {
   model: ComponentReadiness
   prediction_ready: boolean
   prediction_bases: Record<PredictionBasis, PredictionBasisReadiness>
+  staged_document_prediction_policy: {
+    target_fraction: string
+    max_predictions_per_document: number
+  }
   strongest_ready_basis: PredictionBasis | null
 }
 
@@ -219,7 +223,9 @@ export interface BackendApi {
       & {
         expectedPredictionBasis: Extract<
           PredictionBasis,
-          'best_available_foiarchive_v1' | 'paper_exact_v1'
+          | 'best_available_foiarchive_bm25_v1'
+          | 'best_available_foiarchive_v1'
+          | 'paper_exact_v1'
         >
       },
   ): Promise<DocumentAnalysisScheduleResult>

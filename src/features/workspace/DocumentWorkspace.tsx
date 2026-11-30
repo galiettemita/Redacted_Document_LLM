@@ -43,6 +43,12 @@ type FullDocumentPredictionBasis = Extract<
   PredictionBasis,
   'best_available_foiarchive_v1' | 'paper_exact_v1'
 >
+type DocumentPredictionBasis = Extract<
+  PredictionBasis,
+  | 'best_available_foiarchive_bm25_v1'
+  | 'best_available_foiarchive_v1'
+  | 'paper_exact_v1'
+>
 const READINESS_REFRESH_INTERVAL_MS = 60_000
 const READINESS_REQUEST_TIMEOUT_MS = 15_000
 
@@ -73,8 +79,11 @@ export function DocumentWorkspace({
   const [passageRemovalId, setPassageRemovalId] = useState<string | null>(null)
   const [analysisScheduleStatus, setAnalysisScheduleStatus] = useState<AnalysisScheduleStatus>('idle')
   const [analysisError, setAnalysisError] = useState<string | null>(null)
-  const [fullDocumentPredictionBasis, setFullDocumentPredictionBasis] = useState<
-    FullDocumentPredictionBasis | null
+  const [documentPredictionBasis, setDocumentPredictionBasis] = useState<
+    DocumentPredictionBasis | null
+  >(null)
+  const [stagedDocumentPolicy, setStagedDocumentPolicy] = useState<
+    BackendReadiness['staged_document_prediction_policy'] | null
   >(null)
   const [readinessRevision, setReadinessRevision] = useState(0)
   const [predictionRunKey, setPredictionRunKey] = useState(0)
@@ -102,6 +111,7 @@ export function DocumentWorkspace({
   )
   const backendReady = backendDocument?.status === 'ready'
     && Boolean(document.backendDocumentId)
+  const fullDocumentPredictionBasis = fullBasis(documentPredictionBasis)
 
   useEffect(() => {
     dispatch({ type: 'reset' })
@@ -117,7 +127,8 @@ export function DocumentWorkspace({
     setPassageRemovalId(null)
     setAnalysisScheduleStatus('idle')
     setAnalysisError(null)
-    setFullDocumentPredictionBasis(null)
+    setDocumentPredictionBasis(null)
+    setStagedDocumentPolicy(null)
     setReadinessRevision(0)
     setPredictionRunKey(0)
     setPredictionJobBases({})
@@ -141,7 +152,8 @@ export function DocumentWorkspace({
   }, [])
 
   useEffect(() => {
-    setFullDocumentPredictionBasis(null)
+    setDocumentPredictionBasis(null)
+    setStagedDocumentPolicy(null)
     if (!backendReady) return
     let disposed = false
     let activeRequest: AbortController | null = null
@@ -164,15 +176,18 @@ export function DocumentWorkspace({
       void backendApi.getReadiness(controller.signal)
         .then((readiness) => {
           if (!controller.signal.aborted && !disposed) {
-            setFullDocumentPredictionBasis(readyFullDocumentBasis(readiness))
+            setDocumentPredictionBasis(readyDocumentPredictionBasis(readiness))
+            setStagedDocumentPolicy(readiness.staged_document_prediction_policy)
             setReadinessRevision((current) => current + 1)
           }
         })
         .catch((error: unknown) => {
           if (timedOut && !disposed) {
-            setFullDocumentPredictionBasis(null)
+            setDocumentPredictionBasis(null)
+            setStagedDocumentPolicy(null)
           } else if (!isAbortError(error) && !controller.signal.aborted && !disposed) {
-            setFullDocumentPredictionBasis(null)
+            setDocumentPredictionBasis(null)
+            setStagedDocumentPolicy(null)
           }
         })
         .finally(() => {
@@ -309,7 +324,7 @@ export function DocumentWorkspace({
   }, [backendApi])
 
   useEffect(() => {
-    if (!fullDocumentPredictionBasis) {
+    if (!documentPredictionBasis) {
       basisRecoveryKey.current = null
       return
     }
@@ -318,12 +333,12 @@ export function DocumentWorkspace({
       || !document.backendDocumentId
       || contextStatus !== 'ready'
       || Object.keys(contextSummaries).length === 0
-      || Object.values(predictionJobBases).includes(fullDocumentPredictionBasis)
+      || Object.values(predictionJobBases).includes(documentPredictionBasis)
     ) return
 
     const recoveryKey = [
       document.backendDocumentId,
-      fullDocumentPredictionBasis,
+      documentPredictionBasis,
       ...Object.values(contextSummaries)
         .map((summary) => `${summary.passage_id}:${summary.passage_revision}`)
         .sort(),
@@ -335,14 +350,14 @@ export function DocumentWorkspace({
     void backendApi.getDocumentAnalysis(
       document.backendDocumentId,
       controller.signal,
-      fullDocumentPredictionBasis,
+      documentPredictionBasis,
     ).then((recovered) => {
       if (controller.signal.aborted) return
       const jobBases = validateRecoveredBasisRun(
         recovered,
         document.backendDocumentId!,
         contextSummaries,
-        fullDocumentPredictionBasis,
+        documentPredictionBasis,
       )
       if (Object.keys(jobBases).length === 0) return
       setAnalysisScheduleStatus('running')
@@ -360,7 +375,7 @@ export function DocumentWorkspace({
     contextStatus,
     contextSummaries,
     document.backendDocumentId,
-    fullDocumentPredictionBasis,
+    documentPredictionBasis,
     predictionJobBases,
     readinessRevision,
   ])
@@ -596,10 +611,10 @@ export function DocumentWorkspace({
     }
   }
 
-  async function handlePredictAllPassages() {
+  async function handlePredictDocumentPassages() {
     if (
       !backendReady
-      || !fullDocumentPredictionBasis
+      || !documentPredictionBasis
       || contextStatus !== 'ready'
       || !document.backendDocumentId
       || passages.length === 0
@@ -617,17 +632,23 @@ export function DocumentWorkspace({
         {
           idempotencyKey: runId,
           signal: controller.signal,
-          expectedPredictionBasis: fullDocumentPredictionBasis,
+          expectedPredictionBasis: documentPredictionBasis,
         },
       )
       let jobBases: Record<string, PredictionBasis>
       try {
-        jobBases = validateFullDocumentRun(
-          result,
-          document.backendDocumentId,
-          contextSummaries,
-          fullDocumentPredictionBasis,
-        )
+        jobBases = documentPredictionBasis === 'best_available_foiarchive_bm25_v1'
+          ? validateStagedDocumentRun(
+            result,
+            document.backendDocumentId,
+            contextSummaries,
+          )
+          : validateFullDocumentRun(
+            result,
+            document.backendDocumentId,
+            contextSummaries,
+            documentPredictionBasis,
+          )
       } catch {
         analysisRunId.current = null
         throw new Error('The backend returned an invalid prediction run.')
@@ -654,6 +675,20 @@ export function DocumentWorkspace({
   const selectedHasPrediction = selectedPassage
     ? predictions.some((prediction) => prediction.passageId === selectedPassage.id)
     : false
+  const stagedDocumentPredictionReady = documentPredictionBasis
+    === 'best_available_foiarchive_bm25_v1'
+  const stagedPredictionTarget = stagedDocumentPredictionReady && stagedDocumentPolicy
+    ? stagedDocumentTarget(passages.length, stagedDocumentPolicy)
+    : 0
+  const stagedPredictionCount = new Set(
+    predictions
+      .filter((prediction) => (
+        prediction.predictionBasis === 'best_available_foiarchive_bm25_v1'
+      ))
+      .map((prediction) => prediction.passageId),
+  ).size
+  const hasStagedDocumentPrediction = stagedPredictionCount > 0
+  const hasRemainingStagedPrediction = stagedPredictionCount < stagedPredictionTarget
   const hasFullDocumentPrediction = fullDocumentPredictionBasis !== null
     && predictions.some(
       (prediction) => prediction.predictionBasis === fullDocumentPredictionBasis,
@@ -668,6 +703,8 @@ export function DocumentWorkspace({
     ),
   )
   const fullDocumentPredictionReady = fullDocumentPredictionBasis !== null
+  const documentPredictionReady = fullDocumentPredictionReady
+    || stagedDocumentPredictionReady
 
   return (
     <main className="workspace-shell">
@@ -894,31 +931,37 @@ export function DocumentWorkspace({
                       deletionInProgress
                       || analysisScheduleStatus === 'scheduling'
                       || analysisScheduleStatus === 'running'
-                      || (fullDocumentPredictionReady
-                        ? !hasRemainingPrediction
+                      || (documentPredictionReady
+                        ? stagedDocumentPredictionReady
+                          ? !hasRemainingStagedPrediction
+                          : !hasRemainingPrediction
                         : !selectedPassage
                           || !contextSummaries[selectedPassage.id]
                           || selectedHasPrediction)
                     }
                     onClick={() => void (
-                      fullDocumentPredictionReady
-                        ? handlePredictAllPassages()
+                      documentPredictionReady
+                        ? handlePredictDocumentPassages()
                         : handlePredictSelectedPassage()
                     )}
                   >
                     {analysisScheduleStatus === 'scheduling'
-                      ? fullDocumentPredictionReady
+                      ? documentPredictionReady
                         ? 'Starting predictions…'
                         : 'Starting prediction…'
                       : analysisScheduleStatus === 'running'
-                        ? fullDocumentPredictionReady
+                        ? documentPredictionReady
                           ? 'Predictions running…'
                           : 'Prediction running…'
                         : fullDocumentPredictionReady
                           ? hasFullDocumentPrediction
                             ? 'Predict remaining passages'
                             : 'Predict all passages'
-                          : 'Predict passage'}
+                          : stagedDocumentPredictionReady
+                            ? hasStagedDocumentPrediction
+                              ? 'Predict remaining available passages'
+                              : 'Predict available passages'
+                            : 'Predict passage'}
                   </button>
                 ) : null}
               </div>
@@ -930,13 +973,14 @@ export function DocumentWorkspace({
   )
 }
 
-function readyFullDocumentBasis(
+function readyDocumentPredictionBasis(
   readiness: BackendReadiness,
-): FullDocumentPredictionBasis | null {
+): DocumentPredictionBasis | null {
   if (!readiness.prediction_ready) return null
   const basis = readiness.strongest_ready_basis
   if (
-    basis !== 'best_available_foiarchive_v1'
+    basis !== 'best_available_foiarchive_bm25_v1'
+    && basis !== 'best_available_foiarchive_v1'
     && basis !== 'paper_exact_v1'
   ) return null
   const status = readiness.prediction_bases?.[basis]
@@ -945,6 +989,82 @@ function readyFullDocumentBasis(
     && status.ready === true
     ? basis
     : null
+}
+
+function fullBasis(
+  basis: DocumentPredictionBasis | null,
+): FullDocumentPredictionBasis | null {
+  return basis === 'best_available_foiarchive_v1' || basis === 'paper_exact_v1'
+    ? basis
+    : null
+}
+
+function stagedDocumentTarget(
+  passageCount: number,
+  policy: BackendReadiness['staged_document_prediction_policy'],
+): number {
+  const fraction = Number(policy.target_fraction)
+  if (
+    passageCount <= 0
+    || !Number.isFinite(fraction)
+    || fraction <= 0
+    || fraction > 1
+    || policy.max_predictions_per_document < 1
+  ) return 0
+  return Math.min(
+    policy.max_predictions_per_document,
+    Math.max(1, Math.ceil(passageCount * fraction)),
+  )
+}
+
+function validateStagedDocumentRun(
+  result: DocumentAnalysisScheduleResult,
+  documentId: string,
+  contexts: Record<string, VisibleContextSummary>,
+): Record<string, PredictionBasis> {
+  const expectedPassages = new Set(Object.keys(contexts))
+  if (
+    result.document_id !== documentId
+    || result.blockers.length > 0
+    || result.accepted_jobs.length === 0
+  ) throw new Error('invalid staged document schedule')
+
+  const acceptedPassages = new Set<string>()
+  const jobBases: Record<string, PredictionBasis> = {}
+  for (const job of result.accepted_jobs) {
+    const context = contexts[job.passage_id]
+    if (
+      job.document_id !== documentId
+      || !context
+      || context.passage_revision !== job.passage_revision
+      || acceptedPassages.has(job.passage_id)
+      || job.prediction_basis !== 'best_available_foiarchive_bm25_v1'
+      || job.status === 'blocked'
+      || job.status === 'failed'
+      || job.status === 'cancelled'
+      || job.blockers.length > 0
+      || Object.prototype.hasOwnProperty.call(jobBases, job.id)
+    ) throw new Error('invalid staged document schedule')
+    acceptedPassages.add(job.passage_id)
+    jobBases[job.id] = job.prediction_basis
+  }
+
+  const deferredPassages = new Set<string>()
+  for (const passageId of result.deferred_passage_ids) {
+    if (
+      !expectedPassages.has(passageId)
+      || acceptedPassages.has(passageId)
+      || deferredPassages.has(passageId)
+    ) throw new Error('invalid staged document schedule')
+    deferredPassages.add(passageId)
+  }
+  if (
+    acceptedPassages.size + deferredPassages.size !== expectedPassages.size
+    || [...expectedPassages].some((passageId) => (
+      !acceptedPassages.has(passageId) && !deferredPassages.has(passageId)
+    ))
+  ) throw new Error('invalid staged document schedule')
+  return jobBases
 }
 
 function validateFullDocumentRun(
@@ -996,7 +1116,7 @@ function validateRecoveredBasisRun(
   result: Awaited<ReturnType<BackendApi['getDocumentAnalysis']>>,
   documentId: string,
   contexts: Record<string, VisibleContextSummary>,
-  expectedBasis: FullDocumentPredictionBasis,
+  expectedBasis: DocumentPredictionBasis,
 ): Record<string, PredictionBasis> {
   if (result.document_id !== documentId) {
     throw new Error('invalid full-document recovery')

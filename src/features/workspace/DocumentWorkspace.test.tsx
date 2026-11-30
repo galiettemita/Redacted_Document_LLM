@@ -163,7 +163,31 @@ const stagedReadiness: BackendReadiness = {
       detail: 'corpus: not configured',
     },
   },
+  staged_document_prediction_policy: {
+    target_fraction: '0.50',
+    max_predictions_per_document: 18,
+  },
   strongest_ready_basis: 'best_available_foiarchive_bm25_v1',
+}
+
+const selectedReadiness: BackendReadiness = {
+  ...stagedReadiness,
+  prediction_bases: {
+    ...stagedReadiness.prediction_bases,
+    model_only_v1: {
+      operational: true,
+      approved: true,
+      ready: true,
+      detail: 'operational and approved',
+    },
+    best_available_foiarchive_bm25_v1: {
+      operational: true,
+      approved: false,
+      ready: false,
+      detail: 'operational; document staging not approved',
+    },
+  },
+  strongest_ready_basis: 'model_only_v1',
 }
 
 const fullReadiness: BackendReadiness = {
@@ -202,6 +226,14 @@ function analysisJob(
   }
 }
 
+function stagedAnalysisJob(passage: BackendPassageRecord): AnalysisJobRecord {
+  return {
+    ...analysisJob(passage.id),
+    passage_revision: preparedContext.passage_revision,
+    prediction_basis: 'best_available_foiarchive_bm25_v1',
+  }
+}
+
 function contextsFor(
   ...passages: BackendPassageRecord[]
 ): DocumentVisibleContextsSummary {
@@ -221,7 +253,7 @@ function apiWithCreate(
   overrides: Partial<BackendApi> = {},
 ): BackendApi {
   return {
-    getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+    getReadiness: vi.fn().mockResolvedValue(selectedReadiness),
     getDocument: vi.fn(),
     getDocumentContent: vi.fn(),
     uploadDocument: vi.fn(),
@@ -611,7 +643,7 @@ describe('DocumentWorkspace', () => {
     expect(screen.queryByText('Predicted hidden passage')).not.toBeInTheDocument()
   })
 
-  it('keeps staged retrieval in selected-passage mode', async () => {
+  it('offers available-passage mode when staged retrieval is ready', async () => {
     vi.useRealTimers()
     const getReadiness = vi.fn().mockResolvedValue(stagedReadiness)
     const api = apiWithCreate(undefined, {
@@ -627,9 +659,323 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: 'Predict passage' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', {
+      name: 'Predict available passages',
+    })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Predict all passages' })).not.toBeInTheDocument()
     expect(getReadiness).toHaveBeenCalledWith(expect.any(AbortSignal))
+  })
+
+  it('schedules and streams every accepted staged passage in one action', async () => {
+    vi.useRealTimers()
+    const stagedAllReadiness: BackendReadiness = {
+      ...stagedReadiness,
+      staged_document_prediction_policy: {
+        target_fraction: '1.0',
+        max_predictions_per_document: 18,
+      },
+    }
+    const jobs = [savedPassage, detectedSecondPassage].map((passage) => ({
+      ...analysisJob(passage.id),
+      passage_revision: preparedContext.passage_revision,
+      prediction_basis: 'best_available_foiarchive_bm25_v1' as const,
+    }))
+    const scheduleDocumentAnalysis = vi.fn().mockResolvedValue({
+      document_id: uploadedDocument.backendDocumentId!,
+      accepted_jobs: jobs,
+      deferred_passage_ids: [],
+      blockers: [],
+    })
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction) => {
+        for (const [index, passage] of [savedPassage, detectedSecondPassage].entries()) {
+          onPrediction({
+            passageId: passage.id,
+            page: passage.page_number,
+            model: 'GPT-6 Astra',
+            text: `Staged batch prediction ${index + 1}.`,
+            provenance: 'model',
+            predictionBasis: 'best_available_foiarchive_bm25_v1',
+          })
+        }
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedAllReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      scheduleDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Predict available passages',
+    }))
+
+    expect(await screen.findByText('Staged batch prediction 2.')).toBeInTheDocument()
+    expect(scheduleDocumentAnalysis).toHaveBeenCalledWith(
+      uploadedDocument.backendDocumentId,
+      expect.objectContaining({
+        expectedPredictionBasis: 'best_available_foiarchive_bm25_v1',
+      }),
+    )
+    expect(stream).toHaveBeenCalledWith(
+      uploadedDocument,
+      expect.any(AbortSignal),
+      expect.any(Function),
+      { jobBases: Object.fromEntries(jobs.map((job) => [job.id, job.prediction_basis])) },
+    )
+  })
+
+  it('rejects an overlapping staged partition before opening the event stream', async () => {
+    vi.useRealTimers()
+    const firstJob = {
+      ...analysisJob(savedPassage.id),
+      passage_revision: preparedContext.passage_revision,
+      prediction_basis: 'best_available_foiarchive_bm25_v1' as const,
+    }
+    const stream = vi.fn<PredictionService['stream']>()
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      scheduleDocumentAnalysis: vi.fn().mockResolvedValue({
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [firstJob],
+        deferred_passage_ids: [savedPassage.id, detectedSecondPassage.id],
+        blockers: [],
+      }),
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Predict available passages',
+    }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The backend returned an invalid prediction run.',
+    )
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [
+      'no accepted jobs',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [],
+        deferred_passage_ids: [savedPassage.id, detectedSecondPassage.id],
+        blockers: [],
+      },
+    ],
+    [
+      'an unknown accepted passage',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [{
+          ...stagedAnalysisJob(savedPassage),
+          id: 'job-unknown-passage',
+          passage_id: '99999999-9999-4999-8999-999999999999',
+        }],
+        deferred_passage_ids: [savedPassage.id, detectedSecondPassage.id],
+        blockers: [],
+      },
+    ],
+    [
+      'a duplicate accepted passage',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [
+          stagedAnalysisJob(savedPassage),
+          {
+            ...stagedAnalysisJob(savedPassage),
+            id: 'job-duplicate-passage',
+          },
+        ],
+        deferred_passage_ids: [detectedSecondPassage.id],
+        blockers: [],
+      },
+    ],
+    [
+      'an incomplete partition',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [stagedAnalysisJob(savedPassage)],
+        deferred_passage_ids: [],
+        blockers: [],
+      },
+    ],
+    [
+      'mixed prediction bases',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [
+          stagedAnalysisJob(savedPassage),
+          {
+            ...stagedAnalysisJob(detectedSecondPassage),
+            prediction_basis: 'best_available_foiarchive_v1' as const,
+          },
+        ],
+        deferred_passage_ids: [],
+        blockers: [],
+      },
+    ],
+    [
+      'a document blocker',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [stagedAnalysisJob(savedPassage)],
+        deferred_passage_ids: [detectedSecondPassage.id],
+        blockers: [{ component: 'budget', detail: 'staged budget exhausted' }],
+      },
+    ],
+  ])('rejects a staged response containing %s before streaming', async (_case, response) => {
+    vi.useRealTimers()
+    const stream = vi.fn<PredictionService['stream']>()
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      scheduleDocumentAnalysis: vi.fn().mockResolvedValue(response),
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    fireEvent.click(await screen.findByRole('button', {
+      name: 'Predict available passages',
+    }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The backend returned an invalid prediction run.',
+    )
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it('recovers the exact staged basis and disables prediction at its target', async () => {
+    vi.useRealTimers()
+    const recovered = {
+      ...stagedAnalysisJob(savedPassage),
+      status: 'complete' as const,
+      stage: 'complete' as const,
+    }
+    const getDocumentAnalysis = vi.fn((
+      _documentId: string,
+      _signal?: AbortSignal,
+      predictionBasis?: PredictionBasis,
+    ) => Promise.resolve({
+      document_id: uploadedDocument.backendDocumentId!,
+      jobs: predictionBasis === 'best_available_foiarchive_bm25_v1' ? [recovered] : [],
+    }))
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction) => {
+        onPrediction({
+          passageId: savedPassage.id,
+          page: 1,
+          model: 'GPT-6 Astra',
+          text: 'Recovered staged prediction.',
+          provenance: 'model',
+          predictionBasis: 'best_available_foiarchive_bm25_v1',
+        })
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      getDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Recovered staged prediction.')).toBeInTheDocument()
+    expect(getDocumentAnalysis).toHaveBeenCalledWith(
+      uploadedDocument.backendDocumentId,
+      expect.any(AbortSignal),
+      'best_available_foiarchive_bm25_v1',
+    )
+    expect(screen.getByRole('button', {
+      name: 'Predict remaining available passages',
+    })).toBeDisabled()
+  })
+
+  it('keeps staged prediction available below the recovered target', async () => {
+    vi.useRealTimers()
+    const recovered = {
+      ...stagedAnalysisJob(savedPassage),
+      status: 'complete' as const,
+      stage: 'complete' as const,
+    }
+    const getDocumentAnalysis = vi.fn((
+      _documentId: string,
+      _signal?: AbortSignal,
+      predictionBasis?: PredictionBasis,
+    ) => Promise.resolve({
+      document_id: uploadedDocument.backendDocumentId!,
+      jobs: predictionBasis === 'best_available_foiarchive_bm25_v1' ? [recovered] : [],
+    }))
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction) => {
+        onPrediction({
+          passageId: savedPassage.id,
+          page: 1,
+          model: 'GPT-6 Astra',
+          text: 'One recovered staged prediction.',
+          provenance: 'model',
+          predictionBasis: 'best_available_foiarchive_bm25_v1',
+        })
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue({
+        ...stagedReadiness,
+        staged_document_prediction_policy: {
+          target_fraction: '1.0',
+          max_predictions_per_document: 18,
+        },
+      }),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      getDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('One recovered staged prediction.')).toBeInTheDocument()
+    expect(screen.getByRole('button', {
+      name: 'Predict remaining available passages',
+    })).toBeEnabled()
   })
 
   it('offers all-passage mode only when a full dense basis is ready', async () => {
@@ -677,7 +1023,9 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: 'Predict passage' })).toBeEnabled()
+    expect(await screen.findByRole('button', {
+      name: 'Predict available passages',
+    })).toBeEnabled()
 
     window.dispatchEvent(new Event('focus'))
 
