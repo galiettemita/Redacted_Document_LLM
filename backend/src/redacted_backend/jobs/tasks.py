@@ -7,6 +7,7 @@ from dramatiq.middleware import CurrentMessage
 from redacted_backend.config import Settings
 from redacted_backend.db.base import Database
 from redacted_backend.db.repositories.analysis import AnalysisJobRepository
+from redacted_backend.domain.analysis import spend_cap_failure_detail
 from redacted_backend.jobs.execution import execute_analysis_job
 from redacted_backend.jobs.heartbeat import WorkerHeartbeatMiddleware
 from redacted_backend.jobs.runtime import build_analysis_orchestrator
@@ -54,5 +55,7 @@ def _last_attempt() -> bool:
 
 
 def _fail(job_id: str, code: str, detail: str) -> None:
+    if code == "spend_cap_exceeded" and _settings.staged_bm25_spend_cap_usd:
+        detail = spend_cap_failure_detail(_settings.staged_bm25_spend_cap_usd)
     with _database.session_factory() as session, session.begin():
         AnalysisJobRepository(session).fail(job_id, code=code, detail=detail)

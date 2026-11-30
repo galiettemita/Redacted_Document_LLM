@@ -11,9 +11,10 @@ import type {
 } from '../../services/backendApi'
 import { BackendApiError } from '../../services/backendApi'
 import type { PredictionService } from '../../services/predictionService'
+import { PredictionStreamError } from '../../services/predictionService'
 import type { BackendDocumentState } from '../../hooks/useBackendDocument'
 import type { DocumentDescriptor, PredictionBasis } from '../../types'
-import { DocumentWorkspace } from './DocumentWorkspace'
+import { DocumentWorkspace, stagedDocumentTarget } from './DocumentWorkspace'
 
 vi.mock('../viewer/PdfViewer', () => ({
   PdfViewer: ({ markingEnabled, onMarkPassage, onPinPassage, passages = [] }: { markingEnabled?: boolean; onMarkPassage?: (page: number, rect: { x: number; y: number; width: number; height: number }) => void; onPinPassage?: (passageId: string) => void; passages?: Array<{ id: string; label: string }> }) => (
@@ -271,6 +272,7 @@ function apiWithCreate(
     getDocumentAnalysis: vi.fn().mockResolvedValue({
       document_id: uploadedDocument.backendDocumentId!,
       jobs: [],
+      staged_prediction_retryable: true,
     }),
     scheduleDocumentAnalysis: vi.fn().mockRejectedValue(
       new Error('Document analysis should not start in this UI increment.'),
@@ -715,9 +717,11 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', {
+    const stagedButton = await screen.findByRole('button', {
       name: 'Predict available passages',
-    }))
+    })
+    await waitFor(() => expect(stagedButton).toBeEnabled())
+    fireEvent.click(stagedButton)
 
     expect(await screen.findByText('Staged batch prediction 2.')).toBeInTheDocument()
     expect(scheduleDocumentAnalysis).toHaveBeenCalledWith(
@@ -732,6 +736,66 @@ describe('DocumentWorkspace', () => {
       expect.any(Function),
       { jobBases: Object.fromEntries(jobs.map((job) => [job.id, job.prediction_basis])) },
     )
+  })
+
+  it('keeps partial staged results and disables retry after spend exhaustion', async () => {
+    vi.useRealTimers()
+    const jobs = [savedPassage, detectedSecondPassage].map(stagedAnalysisJob)
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction) => {
+        onPrediction({
+          passageId: savedPassage.id,
+          page: 1,
+          model: 'GPT-6 Astra',
+          text: 'Completed before the budget stopped.',
+          provenance: 'model',
+          predictionBasis: 'best_available_foiarchive_bm25_v1',
+        })
+        throw new PredictionStreamError(
+          'More predictions are unavailable under the current spending limit.',
+          { retryable: false },
+        )
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue({
+        ...stagedReadiness,
+        staged_document_prediction_policy: {
+          target_fraction: '1.0',
+          max_predictions_per_document: 18,
+        },
+      }),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      scheduleDocumentAnalysis: vi.fn().mockResolvedValue({
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: jobs,
+        deferred_passage_ids: [],
+        blockers: [],
+      }),
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+    const button = await screen.findByRole('button', {
+      name: 'Predict available passages',
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+
+    fireEvent.click(button)
+
+    expect(await screen.findByText('Completed before the budget stopped.')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'More predictions are unavailable under the current spending limit.',
+    )
+    expect(await screen.findByRole('button', {
+      name: 'Predict remaining available passages',
+    })).toBeDisabled()
   })
 
   it('rejects an overlapping staged partition before opening the event stream', async () => {
@@ -762,9 +826,11 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', {
+    const stagedButton = await screen.findByRole('button', {
       name: 'Predict available passages',
-    }))
+    })
+    await waitFor(() => expect(stagedButton).toBeEnabled())
+    fireEvent.click(stagedButton)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The backend returned an invalid prediction run.',
@@ -843,6 +909,27 @@ describe('DocumentWorkspace', () => {
         blockers: [{ component: 'budget', detail: 'staged budget exhausted' }],
       },
     ],
+    [
+      'a missing job ID',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [{ ...stagedAnalysisJob(savedPassage), id: '' }],
+        deferred_passage_ids: [detectedSecondPassage.id],
+        blockers: [],
+      },
+    ],
+    [
+      'an unknown job status',
+      {
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [{
+          ...stagedAnalysisJob(savedPassage),
+          status: 'mystery' as AnalysisJobRecord['status'],
+        }],
+        deferred_passage_ids: [detectedSecondPassage.id],
+        blockers: [],
+      },
+    ],
   ])('rejects a staged response containing %s before streaming', async (_case, response) => {
     vi.useRealTimers()
     const stream = vi.fn<PredictionService['stream']>()
@@ -861,9 +948,11 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', {
+    const stagedButton = await screen.findByRole('button', {
       name: 'Predict available passages',
-    }))
+    })
+    await waitFor(() => expect(stagedButton).toBeEnabled())
+    fireEvent.click(stagedButton)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The backend returned an invalid prediction run.',
@@ -884,6 +973,7 @@ describe('DocumentWorkspace', () => {
       predictionBasis?: PredictionBasis,
     ) => Promise.resolve({
       document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
       jobs: predictionBasis === 'best_available_foiarchive_bm25_v1' ? [recovered] : [],
     }))
     const stream = vi.fn<PredictionService['stream']>(
@@ -924,6 +1014,135 @@ describe('DocumentWorkspace', () => {
     })).toBeDisabled()
   })
 
+  it('recovers every exact staged job when the unfiltered feed mixes bases', async () => {
+    vi.useRealTimers()
+    const stagedFirst = {
+      ...stagedAnalysisJob(savedPassage),
+      status: 'complete' as const,
+      stage: 'complete' as const,
+    }
+    const newerFullSecond = {
+      ...analysisJob(detectedSecondPassage.id, 'complete'),
+      id: 'job-newer-full-second',
+      passage_revision: preparedContext.passage_revision,
+      prediction_basis: 'best_available_foiarchive_v1' as const,
+      stage: 'complete' as const,
+    }
+    const stagedSecond = {
+      ...stagedAnalysisJob(detectedSecondPassage),
+      id: 'job-exact-staged-second',
+      status: 'complete' as const,
+      stage: 'complete' as const,
+    }
+    const getDocumentAnalysis = vi.fn((
+      _documentId: string,
+      _signal?: AbortSignal,
+      predictionBasis?: PredictionBasis,
+    ) => Promise.resolve({
+      document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
+      jobs: predictionBasis
+        ? [stagedFirst, stagedSecond]
+        : [stagedFirst, newerFullSecond],
+    }))
+    const passageByJob = new Map([
+      [stagedFirst.id, savedPassage],
+      [newerFullSecond.id, detectedSecondPassage],
+      [stagedSecond.id, detectedSecondPassage],
+    ])
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction, options) => {
+        for (const [jobId, basis] of Object.entries(options?.jobBases ?? {})) {
+          const passage = passageByJob.get(jobId)!
+          onPrediction({
+            passageId: passage.id,
+            page: passage.page_number,
+            model: 'GPT-6 Astra',
+            text: jobId === stagedSecond.id
+              ? 'Recovered hidden staged result.'
+              : `Initial ${basis} result.`,
+            provenance: 'model',
+            predictionBasis: basis,
+          })
+        }
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      getDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Recovered hidden staged result.')).toBeInTheDocument()
+    expect(getDocumentAnalysis).toHaveBeenCalledWith(
+      uploadedDocument.backendDocumentId,
+      expect.any(AbortSignal),
+      'best_available_foiarchive_bm25_v1',
+    )
+  })
+
+  it('keeps staged prediction disabled until exact-basis recovery finishes', async () => {
+    vi.useRealTimers()
+    let finishExactRecovery: ((state: {
+      document_id: string
+      staged_prediction_retryable: boolean
+      jobs: AnalysisJobRecord[]
+    }) => void) | undefined
+    const getDocumentAnalysis = vi.fn((
+      _documentId: string,
+      _signal?: AbortSignal,
+      predictionBasis?: PredictionBasis,
+    ) => predictionBasis
+      ? new Promise<{
+          document_id: string
+          staged_prediction_retryable: boolean
+          jobs: AnalysisJobRecord[]
+        }>((resolve) => {
+          finishExactRecovery = resolve
+        })
+      : Promise.resolve({
+          document_id: uploadedDocument.backendDocumentId!,
+          staged_prediction_retryable: true,
+          jobs: [],
+        }))
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      getDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    const button = await screen.findByRole('button', {
+      name: 'Predict available passages',
+    })
+    await waitFor(() => expect(finishExactRecovery).toBeTypeOf('function'))
+    expect(button).toBeDisabled()
+
+    await act(async () => finishExactRecovery?.({
+      document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
+      jobs: [],
+    }))
+
+    expect(button).toBeEnabled()
+  })
+
   it('keeps staged prediction available below the recovered target', async () => {
     vi.useRealTimers()
     const recovered = {
@@ -937,6 +1156,7 @@ describe('DocumentWorkspace', () => {
       predictionBasis?: PredictionBasis,
     ) => Promise.resolve({
       document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
       jobs: predictionBasis === 'best_available_foiarchive_bm25_v1' ? [recovered] : [],
     }))
     const stream = vi.fn<PredictionService['stream']>(
@@ -978,6 +1198,78 @@ describe('DocumentWorkspace', () => {
     })).toBeEnabled()
   })
 
+  it('keeps recovered staged retry blocked until the server observes a higher cap', async () => {
+    vi.useRealTimers()
+    const recovered = {
+      ...stagedAnalysisJob(savedPassage),
+      status: 'complete' as const,
+      stage: 'complete' as const,
+    }
+    let exactAttempts = 0
+    const getDocumentAnalysis = vi.fn((
+      _documentId: string,
+      _signal?: AbortSignal,
+      predictionBasis?: PredictionBasis,
+    ) => {
+      if (!predictionBasis) {
+        return Promise.resolve({
+          document_id: uploadedDocument.backendDocumentId!,
+          jobs: [],
+          staged_prediction_retryable: true,
+        })
+      }
+      exactAttempts += 1
+      return Promise.resolve({
+        document_id: uploadedDocument.backendDocumentId!,
+        jobs: [recovered],
+        staged_prediction_retryable: exactAttempts > 1,
+      })
+    })
+    const stream = vi.fn<PredictionService['stream']>(
+      async (_document, _signal, onPrediction) => {
+        onPrediction({
+          passageId: savedPassage.id,
+          page: 1,
+          model: 'GPT-6 Astra',
+          text: 'Stored result before budget exhaustion.',
+          provenance: 'model',
+          predictionBasis: 'best_available_foiarchive_bm25_v1',
+        })
+      },
+    )
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue({
+        ...stagedReadiness,
+        staged_document_prediction_policy: {
+          target_fraction: '1.0',
+          max_predictions_per_document: 18,
+        },
+      }),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      getDocumentAnalysis,
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText('Stored result before budget exhaustion.')).toBeInTheDocument()
+    const button = await screen.findByRole('button', {
+      name: 'Predict remaining available passages',
+    })
+    expect(button).toBeDisabled()
+
+    window.dispatchEvent(new Event('focus'))
+
+    await waitFor(() => expect(exactAttempts).toBe(2))
+    await waitFor(() => expect(button).toBeEnabled())
+  })
+
   it('offers all-passage mode only when a full dense basis is ready', async () => {
     vi.useRealTimers()
     const api = apiWithCreate(undefined, {
@@ -1007,6 +1299,7 @@ describe('DocumentWorkspace', () => {
       .mockResolvedValue(fullReadiness)
     const getDocumentAnalysis = vi.fn().mockResolvedValue({
       document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
       jobs: [],
     })
     const api = apiWithCreate(undefined, {
@@ -1023,15 +1316,17 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', {
+    const stagedButton = await screen.findByRole('button', {
       name: 'Predict available passages',
-    })).toBeEnabled()
+    })
+    await waitFor(() => expect(stagedButton).toBeEnabled())
 
     window.dispatchEvent(new Event('focus'))
 
-    expect(await screen.findByRole('button', {
+    const fullButton = await screen.findByRole('button', {
       name: 'Predict all passages',
-    })).toBeEnabled()
+    })
+    await waitFor(() => expect(fullButton).toBeEnabled())
     expect(getReadiness).toHaveBeenCalledTimes(2)
     expect(getDocumentAnalysis).toHaveBeenCalledWith(
       uploadedDocument.backendDocumentId,
@@ -1126,7 +1421,9 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Predict all passages' }))
+    const fullButton = await screen.findByRole('button', { name: 'Predict all passages' })
+    await waitFor(() => expect(fullButton).toBeEnabled())
+    fireEvent.click(fullButton)
 
     expect(await screen.findByText('First recovered passage.')).toBeInTheDocument()
     expect(scheduleDocumentAnalysis).toHaveBeenCalledWith(
@@ -1190,7 +1487,9 @@ describe('DocumentWorkspace', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Predict all passages' }))
+    const fullButton = await screen.findByRole('button', { name: 'Predict all passages' })
+    await waitFor(() => expect(fullButton).toBeEnabled())
+    fireEvent.click(fullButton)
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'The backend returned an invalid prediction run.',
@@ -1294,10 +1593,15 @@ describe('DocumentWorkspace', () => {
     const api = apiWithCreate(undefined, {
       getReadiness: vi.fn().mockResolvedValue(fullReadiness),
       detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
-      getDocumentAnalysis: vi.fn().mockResolvedValue({
+      getDocumentAnalysis: vi.fn((
+        _documentId: string,
+        _signal?: AbortSignal,
+        predictionBasis?: PredictionBasis,
+      ) => Promise.resolve({
         document_id: uploadedDocument.backendDocumentId!,
-        jobs: recovered,
-      }),
+        staged_prediction_retryable: true,
+        jobs: predictionBasis ? [] : recovered,
+      })),
     })
     render(
       <DocumentWorkspace
@@ -1310,9 +1614,10 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText('Stored staged prediction 2.')).toBeInTheDocument()
-    expect(await screen.findByRole('button', {
+    const fullButton = await screen.findByRole('button', {
       name: 'Predict all passages',
-    })).toBeEnabled()
+    })
+    await waitFor(() => expect(fullButton).toBeEnabled())
     expect(screen.queryByRole('button', {
       name: 'Predict remaining passages',
     })).not.toBeInTheDocument()
@@ -1339,6 +1644,7 @@ describe('DocumentWorkspace', () => {
       predictionBasis?: PredictionBasis,
     ) => Promise.resolve({
       document_id: uploadedDocument.backendDocumentId!,
+      staged_prediction_retryable: true,
       jobs: predictionBasis ? [full] : [staged],
     }))
     const stream = vi.fn<PredictionService['stream']>(
@@ -1401,6 +1707,7 @@ describe('DocumentWorkspace', () => {
       if (!predictionBasis) {
         return Promise.resolve({
           document_id: uploadedDocument.backendDocumentId!,
+          staged_prediction_retryable: true,
           jobs: [],
         })
       }
@@ -1410,6 +1717,7 @@ describe('DocumentWorkspace', () => {
       }
       return Promise.resolve({
         document_id: uploadedDocument.backendDocumentId!,
+        staged_prediction_retryable: true,
         jobs: [full],
       })
     })
@@ -1510,9 +1818,11 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText('Stored full prediction.')).toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', {
+    const remainingButton = await screen.findByRole('button', {
       name: 'Predict remaining passages',
-    }))
+    })
+    await waitFor(() => expect(remainingButton).toBeEnabled())
+    fireEvent.click(remainingButton)
     await waitFor(() => expect(stream).toHaveBeenCalledTimes(2))
 
     expect(screen.getByRole('button', { name: 'Predictions running…' })).toBeDisabled()
@@ -1874,5 +2184,18 @@ describe('DocumentWorkspace', () => {
     expect(screen.getByRole('button', { name: 'Removing document…' })).toBeDisabled()
     expect(screen.queryByRole('button', { name: 'View interactive sample' })).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Removing document…' })).toBeInTheDocument()
+  })
+})
+
+describe('stagedDocumentTarget', () => {
+  it('uses exact decimal ceiling arithmetic', () => {
+    expect(stagedDocumentTarget(25, {
+      target_fraction: '0.28',
+      max_predictions_per_document: 18,
+    })).toBe(7)
+    expect(stagedDocumentTarget(3, {
+      target_fraction: '0.50',
+      max_predictions_per_document: 18,
+    })).toBe(2)
   })
 })

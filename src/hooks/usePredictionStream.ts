@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { PredictionService } from '../services/predictionService'
+import { PredictionStreamError } from '../services/predictionService'
 import type {
   DocumentDescriptor,
   Prediction,
@@ -19,6 +20,7 @@ export function usePredictionStream(
   const [phase, setPhase] = useState<PredictionPhase>('idle')
   const [phaseRunKey, setPhaseRunKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
+  const [retryable, setRetryable] = useState(true)
 
   useEffect(() => {
     if (!document || runKey < 1) {
@@ -26,6 +28,7 @@ export function usePredictionStream(
       setPhase('idle')
       setPhaseRunKey(0)
       setError(null)
+      setRetryable(true)
       return
     }
     const controller = new AbortController()
@@ -33,6 +36,7 @@ export function usePredictionStream(
     setPhaseRunKey(runKey)
     setPhase('predicting')
     setError(null)
+    setRetryable(true)
 
     void service.stream(document, controller.signal, (prediction) => {
       if (controller.signal.aborted) return
@@ -53,11 +57,12 @@ export function usePredictionStream(
     }).catch((reason: unknown) => {
       if (controller.signal.aborted) return
       setError(reason instanceof Error ? reason.message : 'Predictions are unavailable.')
+      setRetryable(!(reason instanceof PredictionStreamError) || reason.retryable)
       setPhase('failed')
     })
 
     return () => controller.abort()
   }, [document, jobBases, runKey, service])
 
-  return { predictions, phase, phaseRunKey, error }
+  return { predictions, phase, phaseRunKey, error, retryable }
 }

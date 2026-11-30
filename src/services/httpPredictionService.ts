@@ -1,4 +1,4 @@
-import type { PredictionService } from './predictionService'
+import { PredictionStreamError, type PredictionService } from './predictionService'
 import type { Prediction, PredictionBasis } from '../types'
 
 interface PredictionEventPayload {
@@ -24,7 +24,7 @@ interface ErrorEventPayload {
   detail: string
 }
 
-class PredictionEventError extends Error {}
+class PredictionEventError extends PredictionStreamError {}
 
 export function createHttpPredictionService(
   fetchImplementation?: typeof fetch,
@@ -38,7 +38,7 @@ export function createHttpPredictionService(
         throw new Error('A persisted backend document is required for predictions.')
       }
       const url = `/v1/documents/${encodeURIComponent(document.backendDocumentId)}/events`
-      const failures = new Map<string, string>()
+      const failures = new Map<string, ErrorEventPayload>()
       let lastEventId: string | null = null
       let reconnects = 0
       while (true) {
@@ -86,11 +86,20 @@ export function createHttpPredictionService(
             } else if (event === 'passage.error') {
               const payload = parseError(data)
               if (!belongsToRun(payload.job_id, options?.jobBases)) return
-              failures.set(`${payload.job_id}:${payload.code}`, payload.detail)
+              failures.set(`${payload.job_id}:${payload.code}`, payload)
             }
           })
           if (failures.size > 0) {
-            throw new PredictionEventError([...failures.values()].join('; '))
+            const values = [...failures.values()]
+            if (values.some((failure) => failure.code === 'spend_cap_exceeded')) {
+              throw new PredictionEventError(
+                'More predictions are unavailable under the current spending limit.',
+                { retryable: false },
+              )
+            }
+            throw new PredictionEventError(
+              values.map((failure) => failure.detail).join('; '),
+            )
           }
           return
         } catch (error) {

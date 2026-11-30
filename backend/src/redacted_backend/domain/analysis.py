@@ -71,6 +71,7 @@ class DocumentAnalysisState(BaseModel):
 
     document_id: UUID
     jobs: list[AnalysisJobRecord]
+    staged_prediction_retryable: bool
 
 
 class AnalysisEventRecord(BaseModel):
@@ -103,3 +104,23 @@ def staged_document_prediction_limit(
         )
     )
     return min(maximum, max(1, proportional))
+
+
+_SPEND_CAP_FAILURE_PREFIX = "spend_cap_microusd="
+
+
+def spend_cap_failure_detail(cap_usd: Decimal) -> str:
+    cap_microusd = int(cap_usd * Decimal("1000000"))
+    if cap_microusd <= 0:
+        raise ValueError("spend cap must be positive")
+    return f"{_SPEND_CAP_FAILURE_PREFIX}{cap_microusd}"
+
+
+def spend_cap_failure_microusd(detail: str | None) -> int | None:
+    if detail is None or not detail.startswith(_SPEND_CAP_FAILURE_PREFIX):
+        return None
+    try:
+        value = int(detail.removeprefix(_SPEND_CAP_FAILURE_PREFIX))
+    except ValueError:
+        return None
+    return value if value > 0 else None

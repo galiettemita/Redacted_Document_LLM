@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from datetime import UTC, datetime
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import func, select
@@ -22,6 +23,7 @@ from redacted_backend.domain.analysis import (
     AnalysisStage,
     AnalysisStatus,
     PredictionBasis,
+    spend_cap_failure_microusd,
 )
 
 
@@ -285,8 +287,12 @@ class AnalysisJobRepository:
         consuming = self._session.scalar(
             select(func.count(func.distinct(AnalysisJob.passage_id)))
             .select_from(AnalysisJob)
+            .join(Passage, AnalysisJob.passage_id == Passage.id)
             .where(
                 AnalysisJob.document_id == str(document_id),
+                Passage.document_id == str(document_id),
+                Passage.status != "deleted",
+                AnalysisJob.passage_revision == Passage.revision,
                 AnalysisJob.prediction_basis
                 == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value,
                 AnalysisJob.status.in_(
@@ -321,6 +327,33 @@ class AnalysisJobRepository:
             )
         )
         return int(count or 0)
+
+    def staged_prediction_retryable(
+        self,
+        document_id: UUID | str,
+        current_cap_usd: Decimal | None,
+    ) -> bool:
+        if current_cap_usd is None:
+            return False
+        current_cap_microusd = int(current_cap_usd * Decimal("1000000"))
+        failures = self._session.scalars(
+            select(AnalysisJob)
+            .join(Passage, AnalysisJob.passage_id == Passage.id)
+            .where(
+                AnalysisJob.document_id == str(document_id),
+                AnalysisJob.passage_revision == Passage.revision,
+                AnalysisJob.prediction_basis
+                == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value,
+                AnalysisJob.status == AnalysisStatus.FAILED.value,
+                AnalysisJob.error_code == "spend_cap_exceeded",
+                Passage.status != "deleted",
+            )
+        ).all()
+        for failure in failures:
+            failed_cap = spend_cap_failure_microusd(failure.error_detail)
+            if failed_cap is None or current_cap_microusd <= failed_cap:
+                return False
+        return True
 
     def start(self, job_id: UUID | str) -> AnalysisJobRecord | None:
         model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)

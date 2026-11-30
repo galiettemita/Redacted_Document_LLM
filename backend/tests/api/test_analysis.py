@@ -269,6 +269,143 @@ def test_stale_selected_request_cannot_bypass_staged_ordered_half(
     assert dispatcher.job_ids == []
 
 
+def test_stale_selected_request_reuses_current_staged_passage_across_fresh_keys(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=2,
+        fraction="1.0",
+    )
+
+    original = _schedule(app, first.id, first.revision, "stale-staged-first")
+    repeated = _schedule(app, first.id, first.revision, "stale-staged-second")
+
+    assert repeated["id"] == original["id"]
+    assert repeated["prediction_basis"] == (
+        PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
+    )
+    assert dispatcher.job_ids == [UUID(original["id"]), UUID(original["id"])]
+    with app.state.database.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 1
+
+
+def test_superseded_staged_completion_does_not_consume_the_current_revision_quota(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, _document, first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+    )
+    original = _schedule(app, first.id, first.revision, "staged-before-redraw")
+    with app.state.database.session_factory() as session, session.begin():
+        model = session.get(AnalysisJob, original["id"])
+        assert model is not None
+        model.status = "complete"
+        model.stage = "complete"
+        revised = PassageRepository(session).patch(
+            first.id,
+            label="Revised passage",
+            page_number=None,
+            rects=None,
+        )
+    prepared = asyncio.run(
+        request(app, "POST", f"/v1/passages/{first.id}:prepare-context")
+    )
+    assert prepared.status_code == 200
+
+    retried = _schedule(app, first.id, revised.revision, "staged-after-redraw")
+
+    assert retried["status"] == "queued"
+    assert retried["id"] != original["id"]
+
+
+def test_deleted_staged_completion_does_not_consume_a_live_passage_quota(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, _document, first, second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+    )
+    original = _schedule(app, first.id, first.revision, "staged-before-delete")
+    with app.state.database.session_factory() as session, session.begin():
+        model = session.get(AnalysisJob, original["id"])
+        assert model is not None
+        model.status = "complete"
+        model.stage = "complete"
+        PassageRepository(session).mark_deleted(first.id)
+        current_second = PassageRepository(session).get_live(second.id)
+        assert current_second is not None
+    prepared = asyncio.run(
+        request(app, "POST", f"/v1/passages/{second.id}:prepare-context")
+    )
+    assert prepared.status_code == 200
+
+    scheduled = _schedule(
+        app,
+        second.id,
+        current_second.revision,
+        "staged-after-delete",
+    )
+
+    assert scheduled["status"] == "queued"
+    assert scheduled["id"] != original["id"]
+
+
+def test_expected_staged_basis_is_atomic_when_any_context_query_is_unavailable(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=2,
+        fraction="1.0",
+        allow_model_only_calls=True,
+    )
+    with app.state.database.session_factory() as session, session.begin():
+        artifact = session.scalar(
+            select(VisibleExampleArtifact).where(
+                VisibleExampleArtifact.passage_id == str(second.id),
+                VisibleExampleArtifact.passage_revision == second.revision,
+                VisibleExampleArtifact.invalidated_at.is_(None),
+            )
+        )
+        assert artifact is not None
+        artifact.context_query = None
+        artifact.context_query_sha256 = None
+        artifact.context_query_term_count = None
+        artifact.context_query_version = None
+        artifact.context_stopwords_version = None
+
+    response = _schedule_staged_document(app, document.id, "staged-no-mixed-basis")
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {
+        "code": "staged_document_context_incomplete",
+        "message": (
+            "Every passage needs a visible context query before staged prediction"
+        ),
+        "passage_ids": [str(second.id)],
+    }
+    assert dispatcher.job_ids == []
+    with app.state.database.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 0
+        assert PassageRepository(session).get_live(first.id) is not None
+
+
 def test_document_schedule_accepts_the_first_passage_and_defers_the_rest(
     tmp_path: Path,
     monkeypatch,
@@ -371,6 +508,48 @@ def test_document_schedule_retry_redispatches_a_committed_queued_job(
         assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 1
 
 
+def test_document_recovery_redelivers_a_batch_stranded_by_broker_failure(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    class FailSecondDispatchOnce:
+        def __init__(self) -> None:
+            self.job_ids: list[UUID] = []
+            self.failed = False
+
+        def dispatch(self, job_id: UUID) -> None:
+            self.job_ids.append(job_id)
+            if len(self.job_ids) == 2 and not self.failed:
+                self.failed = True
+                raise RuntimeError("broker unavailable")
+
+    dispatcher = FailSecondDispatchOnce()
+    app, document, _first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+        limit=2,
+        fraction="1.0",
+    )
+
+    interrupted = _schedule_staged_document(app, document.id, "stranded-batch")
+    recovered = asyncio.run(
+        request(app, "GET", f"/v1/documents/{document.id}/analysis")
+    )
+
+    assert interrupted.status_code == 503
+    assert recovered.status_code == 200
+    jobs = recovered.json()["jobs"]
+    assert len(jobs) == 2
+    assert [job["status"] for job in jobs] == ["queued", "queued"]
+    assert dispatcher.job_ids == [
+        UUID(jobs[0]["id"]),
+        UUID(jobs[1]["id"]),
+        UUID(jobs[0]["id"]),
+        UUID(jobs[1]["id"]),
+    ]
+
+
 def test_document_schedule_hashes_a_maximum_length_key_for_storage(
     tmp_path: Path,
     monkeypatch,
@@ -429,6 +608,49 @@ def test_document_analysis_state_recovers_only_current_nonfailed_jobs(
     assert response.json()["document_id"] == str(document.id)
     assert [job["id"] for job in response.json()["jobs"]] == [first_job["id"]]
     assert response.json()["jobs"][0]["status"] == "complete"
+
+
+def test_staged_recovery_blocks_retry_until_the_failed_spend_cap_is_raised(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, _second = _staged_app(
+        tmp_path,
+        monkeypatch,
+        dispatcher=dispatcher,
+    )
+    failed = _schedule(app, first.id, first.revision, "staged-budget-failure")
+    with app.state.database.session_factory() as session, session.begin():
+        repository = AnalysisJobRepository(session)
+        repository.fail(
+            failed["id"],
+            code="spend_cap_exceeded",
+            detail=analysis_domain.spend_cap_failure_detail(Decimal("10.00")),
+        )
+        assert not repository.staged_prediction_retryable(
+            document.id,
+            Decimal("10.00"),
+        )
+        assert repository.staged_prediction_retryable(
+            document.id,
+            Decimal("20.00"),
+        )
+
+    response = asyncio.run(
+        request(
+            app,
+            "GET",
+            (
+                f"/v1/documents/{document.id}/analysis"
+                "?prediction_basis=best_available_foiarchive_bm25_v1"
+            ),
+        )
+    )
+
+    assert response.status_code == 200
+    assert response.json()["jobs"] == []
+    assert response.json()["staged_prediction_retryable"] is False
 
 
 def test_document_schedule_reuses_a_completed_job_without_dispatch(
@@ -1055,7 +1277,7 @@ def test_raising_staged_limit_to_two_enables_the_second_passage(
     assert dispatcher.job_ids == [UUID(first_job["id"]), UUID(second_job["id"])]
 
 
-def test_concurrent_staged_requests_cannot_bypass_the_document_limit(
+def test_concurrent_fresh_keys_reuse_one_staged_job_without_bypassing_limit(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -1076,8 +1298,11 @@ def test_concurrent_staged_requests_cannot_bypass_the_document_limit(
             executor.map(schedule, ("concurrent-one", "concurrent-two"))
         )
 
-    assert sorted(result["status"] for result in results) == ["blocked", "queued"]
-    assert len(dispatcher.job_ids) == 1
+    assert [result["status"] for result in results] == ["queued", "queued"]
+    assert len({result["id"] for result in results}) == 1
+    assert set(dispatcher.job_ids) == {UUID(results[0]["id"])}
+    with app.state.database.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 1
 
 
 def test_analysis_request_persists_a_truthful_blocked_job_and_is_idempotent(
@@ -1447,6 +1672,7 @@ def _staged_app(
     dispatcher: RecordingDispatcher,
     limit: int = 1,
     fraction: str = "1.0",
+    allow_model_only_calls: bool = False,
 ):
     ready = ComponentReadiness(ready=True, detail="ready")
     unavailable = ComponentReadiness(ready=False, detail="not configured")
@@ -1470,7 +1696,7 @@ def _staged_app(
             "redis_url": "redis://worker.test/0",
             "openai_api_key": "secret",
             "allow_paid_model_calls": True,
-            "allow_model_only_calls": False,
+            "allow_model_only_calls": allow_model_only_calls,
             "allow_staged_bm25_calls": True,
             "allow_best_available_calls": False,
             "allow_paper_exact_calls": False,

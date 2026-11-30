@@ -157,23 +157,31 @@ def create_analysis_router(
                                 ),
                             },
                         )
-                    incomplete_passage_ids = (
-                        [
-                            passage.id
-                            for passage in passages
-                            if passage.id not in matching_passage_ids
-                        ]
-                        if expected_basis in full_bases
-                        else []
-                    )
+                    incomplete_passage_ids = [
+                        passage.id
+                        for passage in passages
+                        if passage.id not in matching_passage_ids
+                    ]
                     if incomplete_passage_ids:
+                        staged_run = (
+                            expected_basis
+                            == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
+                        )
                         raise HTTPException(
                             status_code=status.HTTP_409_CONFLICT,
                             detail={
-                                "code": "full_document_context_incomplete",
+                                "code": (
+                                    "staged_document_context_incomplete"
+                                    if staged_run
+                                    else "full_document_context_incomplete"
+                                ),
                                 "message": (
-                                    "Every passage needs a visible context query "
-                                    "before full-document prediction"
+                                    "Every passage needs a visible context query before "
+                                    + (
+                                        "staged prediction"
+                                        if staged_run
+                                        else "full-document prediction"
+                                    )
                                 ),
                                 "passage_ids": [
                                     str(passage_id)
@@ -402,7 +410,19 @@ def create_analysis_router(
                 if prediction_basis is not None
                 else repository.recoverable_for_document(document_id)
             )
-        return DocumentAnalysisState(document_id=document_id, jobs=jobs)
+            staged_prediction_retryable = repository.staged_prediction_retryable(
+                document_id,
+                settings.staged_bm25_spend_cap_usd,
+            )
+        if prediction_basis is None:
+            for job in jobs:
+                if job.status == "queued":
+                    _dispatch_job(dispatcher, job)
+        return DocumentAnalysisState(
+            document_id=document_id,
+            jobs=jobs,
+            staged_prediction_retryable=staged_prediction_retryable,
+        )
 
     @router.post(
         "/passages/{passage_id}/analysis",
@@ -473,6 +493,7 @@ def create_analysis_router(
                     not blockers
                     and prediction_basis
                     in {
+                        PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1,
                         PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_V1,
                         PredictionBasis.PAPER_EXACT_V1,
                     }

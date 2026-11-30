@@ -1,4 +1,5 @@
 import { createHttpPredictionService } from './httpPredictionService'
+import { PredictionStreamError } from './predictionService'
 
 describe('createHttpPredictionService', () => {
   it('maps a replayable SSE prediction to the real passage ID', async () => {
@@ -212,6 +213,37 @@ describe('createHttpPredictionService', () => {
       vi.fn(),
       { jobBases: { 'job-1': 'model_only_v1' } },
     )).rejects.toThrow('Provider retry budget was exhausted')
+  })
+
+  it('maps spend-cap exhaustion to a neutral non-retryable stream error', async () => {
+    const body = [
+      'event: passage.error',
+      'data: {"job_id":"job-1","code":"spend_cap_exceeded","detail":"spend_cap_microusd=20000000"}',
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(body)) as typeof fetch,
+    )
+
+    const failure = await service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      vi.fn(),
+      { jobBases: { 'job-1': 'best_available_foiarchive_bm25_v1' } },
+    ).catch((error: unknown) => error)
+
+    expect(failure).toBeInstanceOf(PredictionStreamError)
+    expect(failure).toMatchObject({
+      message: 'More predictions are unavailable under the current spending limit.',
+      retryable: false,
+    })
   })
 
   it('resumes a dropped stream from its last event ID', async () => {

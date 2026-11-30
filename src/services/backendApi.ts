@@ -141,6 +141,7 @@ export interface DocumentAnalysisScheduleResult {
 export interface DocumentAnalysisState {
   document_id: string
   jobs: AnalysisJobRecord[]
+  staged_prediction_retryable: boolean
 }
 
 export interface PassageMutation {
