@@ -112,7 +112,7 @@ export function FictionalDemoWorkspace({
         >
           Predictions
           {simulation.predictions.length ? (
-            <span aria-hidden="true">{simulation.predictions.length}</span>
+            <span>{simulation.predictions.length}</span>
           ) : null}
         </button>
       </nav>

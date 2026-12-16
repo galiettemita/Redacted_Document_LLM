@@ -801,7 +801,7 @@ export function DocumentWorkspace({
           onClick={() => dispatch({ type: 'set-view', view: 'predictions' })}
         >
           Predictions
-          {predictions.length ? <span aria-hidden="true">{predictions.length}</span> : null}
+          {predictions.length ? <span>{predictions.length}</span> : null}
         </button>
       </nav>
 

@@ -3,7 +3,7 @@ import { TEST_PASSAGES, TEST_PREDICTIONS } from '../../test/fixtures'
 import { PredictionSidebar } from './PredictionSidebar'
 
 describe('prediction display audit findings', () => {
-  it.fails('keeps every result attributable when one document contains multiple models', () => {
+  it('keeps every result attributable when one document contains multiple models', () => {
     render(
       <PredictionSidebar
         passages={TEST_PASSAGES}
@@ -23,7 +23,7 @@ describe('prediction display audit findings', () => {
     expect(screen.getByText('Model B')).toBeInTheDocument()
   })
 
-  it.fails('does not announce an empty result when an error explains the outcome', () => {
+  it('does not announce an empty result when an error explains the outcome', () => {
     render(
       <PredictionSidebar
         passages={TEST_PASSAGES}
@@ -42,7 +42,7 @@ describe('prediction display audit findings', () => {
     )).not.toBeInTheDocument()
   })
 
-  it.fails('announces progressive prediction status to assistive technology', () => {
+  it('announces progressive prediction status to assistive technology', () => {
     render(
       <PredictionSidebar
         passages={TEST_PASSAGES}

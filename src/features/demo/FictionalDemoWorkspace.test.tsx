@@ -72,8 +72,8 @@ describe('FictionalDemoWorkspace', () => {
     )
 
     await act(async () => vi.advanceTimersByTimeAsync(1300))
-    fireEvent.click(screen.getByRole('button', { name: 'Predictions' }))
-    expect(screen.getByRole('button', { name: 'Predictions' })).toHaveAttribute(
+    fireEvent.click(screen.getByRole('button', { name: /Predictions/ }))
+    expect(screen.getByRole('button', { name: /Predictions/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -93,7 +93,7 @@ describe('FictionalDemoWorkspace', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it.fails('includes the completed prediction count in the mobile tab accessible name', async () => {
+  it('includes the completed prediction count in the mobile tab accessible name', async () => {
     render(
       <FictionalDemoWorkspace
         onClose={vi.fn()}

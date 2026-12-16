@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { Passage, Prediction, PredictionPhase } from '../../types'
 import { PredictionCard } from './PredictionCard'
 import { orderedPredictionsForPassages } from './predictionDisplay'
@@ -34,9 +35,11 @@ export function PredictionSidebar({
   const visiblePredictions = displayPredictions.filter(
     (prediction) => prediction.passageId !== activePassageId,
   )
-  const predictionModel = displayPredictions.find(
-    (prediction) => prediction.provenance === 'model',
-  )?.model
+  const predictionModels = [...new Set(
+    displayPredictions
+      .filter((prediction) => prediction.provenance === 'model')
+      .map((prediction) => prediction.model),
+  )]
 
   return (
     <aside className="prediction-sidebar" aria-label="Passage predictions">
@@ -51,17 +54,24 @@ export function PredictionSidebar({
         <div className="prediction-list-heading">
           <div>
             <h2>Predictions</h2>
-            {predictionModel ? (
-              <p className="prediction-model-name">{predictionModel}</p>
+            {predictionModels.length > 0 ? (
+              <p className="prediction-model-name">
+                {predictionModels.map((model, index) => (
+                  <Fragment key={model}>
+                    <span>{model}</span>
+                    {index < predictionModels.length - 1 ? ', ' : null}
+                  </Fragment>
+                ))}
+              </p>
             ) : null}
           </div>
           {(phase === 'predicting' || phase === 'partial') ? (
-            <p className="processing-label"><span aria-hidden="true" />Predicting hidden passages…</p>
+            <p className="processing-label" role="status"><span aria-hidden="true" />Predicting hidden passages…</p>
           ) : null}
         </div>
 
         {error ? <p className="sidebar-state is-error" role="alert">{error}</p> : null}
-        {phase === 'empty' && displayPredictions.length === 0 ? (
+        {phase === 'empty' && displayPredictions.length === 0 && !error ? (
           <p className="sidebar-state">No model predictions are available for this document.</p>
         ) : null}
         {children}
