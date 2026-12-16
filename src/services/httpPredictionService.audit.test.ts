@@ -16,7 +16,7 @@ const currentPrediction = [
 ].join('\n')
 
 describe('prediction event processor audit findings', () => {
-  it.fails('ignores a malformed historical prediction before processing the current run', async () => {
+  it('ignores a malformed historical prediction before processing the current run', async () => {
     const historical = [
       'event: passage.prediction',
       'data: {"job_id":"historical-job","passage_id":"removed-passage"}',
@@ -41,7 +41,7 @@ describe('prediction event processor audit findings', () => {
     expect(results).toEqual(['Current result.'])
   })
 
-  it.fails('treats a terminal cancellation as a failed run instead of an empty result', async () => {
+  it('treats a terminal cancellation as a failed run instead of an empty result', async () => {
     const cancelled = [
       'event: passage.status',
       'data: {"job_id":"current-job","passage_id":"passage-1","status":"cancelled","error_code":"passage_revision_changed","error_detail":"Passage changed during prediction"}',

@@ -24,6 +24,13 @@ interface ErrorEventPayload {
   detail: string
 }
 
+interface StatusEventPayload {
+  job_id: string
+  status: 'blocked' | 'queued' | 'running' | 'complete' | 'failed' | 'cancelled'
+  error_code: string | null
+  error_detail: string | null
+}
+
 class PredictionEventError extends PredictionStreamError {}
 
 export function createHttpPredictionService(
@@ -59,8 +66,10 @@ export function createHttpPredictionService(
           await readEventStream(response.body, signal, (id, event, data) => {
             if (id !== null) lastEventId = id
             if (event === 'passage.prediction') {
-              const payload = parsePrediction(data)
-              if (!belongsToRun(payload.job_id, options?.jobBases)) return
+              const value = parseEventData(data, 'prediction')
+              const jobId = eventJobId(value, 'prediction')
+              if (!belongsToRun(jobId, options?.jobBases)) return
+              const payload = parsePrediction(value)
               const expectedBasis = options?.jobBases?.[payload.job_id]
               if (expectedBasis && payload.prediction_basis !== expectedBasis) {
                 throw new PredictionEventError(
@@ -90,9 +99,17 @@ export function createHttpPredictionService(
                 },
               })
             } else if (event === 'passage.error') {
-              const payload = parseError(data)
-              if (!belongsToRun(payload.job_id, options?.jobBases)) return
+              const value = parseEventData(data, 'prediction error')
+              const jobId = eventJobId(value, 'prediction error')
+              if (!belongsToRun(jobId, options?.jobBases)) return
+              const payload = parseError(value)
               failures.set(`${payload.job_id}:${payload.code}`, payload)
+            } else if (event === 'passage.status') {
+              const value = parseEventData(data, 'prediction status')
+              const jobId = eventJobId(value, 'prediction status')
+              if (!belongsToRun(jobId, options?.jobBases)) return
+              const failure = parseTerminalStatus(value)
+              if (failure) failures.set(`${failure.job_id}:${failure.code}`, failure)
             }
           })
           if (failures.size > 0) {
@@ -165,22 +182,40 @@ function emitFrame(
   if (data.length) onEvent(id, event, data.join('\n'))
 }
 
-function parsePrediction(data: string): PredictionEventPayload {
-  let value: unknown
+function parseEventData(data: string, eventName: string): unknown {
   try {
-    value = JSON.parse(data)
+    return JSON.parse(data)
   } catch (error) {
-    throw new PredictionEventError('The backend returned an invalid prediction event.', {
-      cause: error,
-    })
+    throw new PredictionEventError(
+      `The backend returned an invalid ${eventName} event.`,
+      { cause: error },
+    )
   }
+}
+
+function eventJobId(value: unknown, eventName: string): string {
+  if (
+    typeof value !== 'object'
+    || value === null
+    || !('job_id' in value)
+    || typeof value.job_id !== 'string'
+    || !value.job_id.trim()
+  ) {
+    throw new PredictionEventError(
+      `The backend returned an invalid ${eventName} event.`,
+    )
+  }
+  return value.job_id
+}
+
+function parsePrediction(value: unknown): PredictionEventPayload {
   if (
     typeof value !== 'object'
     || value === null
     || !('passage_id' in value)
     || !('job_id' in value)
     || typeof value.job_id !== 'string'
-    || !value.job_id
+    || !value.job_id.trim()
     || typeof value.passage_id !== 'string'
     || !value.passage_id.trim()
     || value.passage_id !== value.passage_id.trim()
@@ -232,15 +267,7 @@ function isUsage(value: unknown): value is PredictionEventPayload['usage'] {
   ))
 }
 
-function parseError(data: string): ErrorEventPayload {
-  let value: unknown
-  try {
-    value = JSON.parse(data)
-  } catch (error) {
-    throw new PredictionEventError('The backend returned an invalid prediction error event.', {
-      cause: error,
-    })
-  }
+function parseError(value: unknown): ErrorEventPayload {
   if (
     typeof value !== 'object'
     || value === null
@@ -256,6 +283,48 @@ function parseError(data: string): ErrorEventPayload {
     throw new PredictionEventError('The backend returned an invalid prediction error event.')
   }
   return value as ErrorEventPayload
+}
+
+function parseTerminalStatus(value: unknown): ErrorEventPayload | null {
+  if (
+    typeof value !== 'object'
+    || value === null
+    || !('job_id' in value)
+    || typeof value.job_id !== 'string'
+    || !value.job_id.trim()
+    || !('status' in value)
+    || ![
+      'blocked',
+      'queued',
+      'running',
+      'complete',
+      'failed',
+      'cancelled',
+    ].includes(String(value.status))
+  ) {
+    throw new PredictionEventError(
+      'The backend returned an invalid prediction status event.',
+    )
+  }
+  const payload = value as unknown as StatusEventPayload
+  if (payload.status !== 'blocked'
+    && payload.status !== 'failed'
+    && payload.status !== 'cancelled') return null
+  if (
+    typeof payload.error_code !== 'string'
+    || !payload.error_code.trim()
+    || typeof payload.error_detail !== 'string'
+    || !payload.error_detail.trim()
+  ) {
+    throw new PredictionEventError(
+      'The backend returned an invalid prediction status event.',
+    )
+  }
+  return {
+    job_id: payload.job_id,
+    code: payload.error_code,
+    detail: payload.error_detail,
+  }
 }
 
 function belongsToRun(

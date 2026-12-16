@@ -6,7 +6,7 @@ describe('createHttpPredictionService', () => {
     const body = [
       'id: 4',
       'event: passage.status',
-      'data: {"passage_id":"passage-1","status":"running"}',
+      'data: {"job_id":"job-1","passage_id":"passage-1","status":"running","error_code":null,"error_detail":null}',
       '',
       'id: 5',
       'event: passage.prediction',
@@ -373,6 +373,34 @@ describe('createHttpPredictionService', () => {
       vi.fn(),
       { jobBases: { 'job-1': 'model_only_v1' } },
     )).rejects.toThrow('Provider retry budget was exhausted')
+  })
+
+  it('reports a terminal failure only once when status and error events describe the same cause', async () => {
+    const body = [
+      'event: passage.error',
+      'data: {"job_id":"job-1","passage_id":"passage-1","code":"rate_limited","detail":"Provider retry budget was exhausted"}',
+      '',
+      'event: passage.status',
+      'data: {"job_id":"job-1","passage_id":"passage-1","status":"failed","error_code":"rate_limited","error_detail":"Provider retry budget was exhausted"}',
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(body)) as typeof fetch,
+    )
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      vi.fn(),
+      { jobBases: { 'job-1': 'model_only_v1' } },
+    )).rejects.toThrow(/^Provider retry budget was exhausted$/)
   })
 
   it('maps spend-cap exhaustion to a neutral non-retryable stream error', async () => {
