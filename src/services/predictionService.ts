@@ -15,6 +15,9 @@ export interface PredictionService {
     document: DocumentDescriptor,
     signal: AbortSignal,
     onPrediction: (prediction: Prediction) => void,
-    options?: { jobBases?: Readonly<Record<string, PredictionBasis>> },
+    options?: {
+      jobBases?: Readonly<Record<string, PredictionBasis>>
+      jobPassages?: Readonly<Record<string, string>>
+    },
   ): Promise<void>
 }

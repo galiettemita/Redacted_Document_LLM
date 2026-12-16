@@ -67,11 +67,17 @@ export function createHttpPredictionService(
                   'The prediction basis changed after scheduling.',
                 )
               }
+              const expectedPassage = options?.jobPassages?.[payload.job_id]
+              if (expectedPassage && payload.passage_id !== expectedPassage) {
+                throw new PredictionEventError(
+                  'The prediction passage changed after scheduling.',
+                )
+              }
               onPrediction({
                 passageId: payload.passage_id,
                 page: payload.page_number,
                 model: displayModelName(payload.model),
-                text: payload.prediction,
+                text: payload.prediction.trim(),
                 provenance: 'model',
                 predictionBasis: payload.prediction_basis,
                 usage: {
@@ -176,12 +182,15 @@ function parsePrediction(data: string): PredictionEventPayload {
     || typeof value.job_id !== 'string'
     || !value.job_id
     || typeof value.passage_id !== 'string'
+    || !value.passage_id.trim()
+    || value.passage_id !== value.passage_id.trim()
     || !('page_number' in value)
     || typeof value.page_number !== 'number'
     || !Number.isInteger(value.page_number)
     || value.page_number < 1
     || !('model' in value)
     || typeof value.model !== 'string'
+    || !value.model.trim()
     || !('prediction_basis' in value)
     || !isPredictionBasis(value.prediction_basis)
     || !('prediction' in value)
@@ -257,7 +266,8 @@ function belongsToRun(
 }
 
 function displayModelName(model: string): string {
-  return model === 'gpt-6-astra' ? 'GPT-6 Astra' : model
+  const normalized = model.trim()
+  return normalized === 'gpt-6-astra' ? 'GPT-6 Astra' : normalized
 }
 
 function isAbortError(error: unknown): boolean {

@@ -767,7 +767,10 @@ describe('DocumentWorkspace', () => {
       uploadedDocument,
       expect.any(AbortSignal),
       expect.any(Function),
-      { jobBases: Object.fromEntries(jobs.map((job) => [job.id, job.prediction_basis])) },
+      {
+        jobBases: Object.fromEntries(jobs.map((job) => [job.id, job.prediction_basis])),
+        jobPassages: Object.fromEntries(jobs.map((job) => [job.id, job.passage_id])),
+      },
     )
   })
 
@@ -1477,6 +1480,10 @@ describe('DocumentWorkspace', () => {
           job.id,
           'best_available_foiarchive_v1',
         ])),
+        jobPassages: Object.fromEntries(jobs.map((job) => [
+          job.id,
+          job.passage_id,
+        ])),
       },
     )
 
@@ -1915,6 +1922,9 @@ describe('DocumentWorkspace', () => {
       {
         jobBases: {
           [`job-${detectedSecondPassage.id}`]: 'model_only_v1',
+        },
+        jobPassages: {
+          [`job-${detectedSecondPassage.id}`]: detectedSecondPassage.id,
         },
       },
     ))

@@ -703,6 +703,7 @@ input:focus-visible {
   color: var(--muted);
   font-size: 0.72rem;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .processing-label {
@@ -763,6 +764,8 @@ input:focus-visible {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 0.9rem;
   line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .prediction-provenance {

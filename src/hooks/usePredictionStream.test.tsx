@@ -88,4 +88,44 @@ describe('usePredictionStream', () => {
       expect.objectContaining({ passageId: 'passage-2', text: 'Second result' }),
     ])
   })
+
+  it('retains earlier results when a later run completes without a prediction', async () => {
+    const service: PredictionService = {
+      async stream(_document, _signal, onPrediction, options) {
+        if ('job-1' in (options?.jobBases ?? {})) {
+          onPrediction({
+            passageId: 'passage-1',
+            page: 1,
+            model: 'GPT-6 Astra',
+            text: 'Earlier completed result',
+            provenance: 'model',
+            predictionBasis: 'model_only_v1',
+          })
+        }
+      },
+    }
+    const { result, rerender } = renderHook(
+      ({ runKey, jobBases }) => usePredictionStream(document, service, runKey, jobBases),
+      {
+        initialProps: {
+          runKey: 1,
+          jobBases: { 'job-1': 'model_only_v1' } as Record<string, PredictionBasis>,
+        },
+      },
+    )
+
+    await waitFor(() => expect(result.current.phase).toBe('complete'))
+    rerender({
+      runKey: 2,
+      jobBases: { 'job-2': 'model_only_v1' } as Record<string, PredictionBasis>,
+    })
+
+    await waitFor(() => expect(result.current.phase).toBe('empty'))
+    expect(result.current.predictions).toEqual([
+      expect.objectContaining({
+        passageId: 'passage-1',
+        text: 'Earlier completed result',
+      }),
+    ])
+  })
 })

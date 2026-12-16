@@ -12,7 +12,9 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "pretest": "npm run prepare:pdfjs",
+    "pretest:coverage": "npm run prepare:pdfjs",
     "test": "vitest",
+    "test:coverage": "vitest run --coverage",
     "typecheck": "tsc -b --pretty false"
   },
   "dependencies": {
@@ -27,6 +29,7 @@
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@vitejs/plugin-react": "^6.2.1",
+    "@vitest/coverage-v8": "^5.1.0",
     "jsdom": "^31.0.0",
     "pdf-lib": "^1.17.1",
     "typescript": "^7.0.2",

@@ -1,5 +1,6 @@
 import type { Passage, Prediction, PredictionPhase } from '../../types'
 import { PredictionCard } from './PredictionCard'
+import { orderedPredictionsForPassages } from './predictionDisplay'
 import { SelectedPassage } from './SelectedPassage'
 
 interface PredictionSidebarProps {
@@ -25,10 +26,17 @@ export function PredictionSidebar({
   children,
   missingPredictionMessage,
 }: PredictionSidebarProps) {
+  const displayPredictions = orderedPredictionsForPassages(passages, predictions)
   const activePassage = passages.find((passage) => passage.id === activePassageId) ?? null
-  const activePrediction = predictions.find((prediction) => prediction.passageId === activePassageId) ?? null
-  const visiblePredictions = predictions.filter((prediction) => prediction.passageId !== activePassageId)
-  const predictionModel = predictions.find((prediction) => prediction.provenance === 'model')?.model
+  const activePrediction = displayPredictions.find(
+    (prediction) => prediction.passageId === activePassageId,
+  ) ?? null
+  const visiblePredictions = displayPredictions.filter(
+    (prediction) => prediction.passageId !== activePassageId,
+  )
+  const predictionModel = displayPredictions.find(
+    (prediction) => prediction.provenance === 'model',
+  )?.model
 
   return (
     <aside className="prediction-sidebar" aria-label="Passage predictions">
@@ -53,7 +61,9 @@ export function PredictionSidebar({
         </div>
 
         {error ? <p className="sidebar-state is-error" role="alert">{error}</p> : null}
-        {phase === 'empty' ? <p className="sidebar-state">No model predictions are available for this document.</p> : null}
+        {phase === 'empty' && displayPredictions.length === 0 ? (
+          <p className="sidebar-state">No model predictions are available for this document.</p>
+        ) : null}
         {children}
         <div className="prediction-list">
           {visiblePredictions.map((prediction) => {

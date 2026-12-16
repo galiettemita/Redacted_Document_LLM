@@ -32,5 +32,22 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: true,
+    coverage: {
+      provider: 'v8',
+      reporter: ['text', 'json-summary'],
+      include: [
+        'src/features/predictions/**/*.{ts,tsx}',
+        'src/features/workspace/DocumentWorkspace.tsx',
+        'src/hooks/usePredictionStream.ts',
+        'src/services/httpPredictionService.ts',
+      ],
+      exclude: ['**/*.test.{ts,tsx}'],
+      thresholds: {
+        statements: 85,
+        branches: 80,
+        functions: 85,
+        lines: 85,
+      },
+    },
   },
 })

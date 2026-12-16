@@ -140,6 +140,136 @@ describe('createHttpPredictionService', () => {
     )).rejects.toThrow('invalid prediction event')
   })
 
+  it.each(['', '   '])('rejects an empty model name %j', async (model) => {
+    const event = [
+      'event: passage.prediction',
+      `data: ${JSON.stringify({
+        job_id: 'job-1',
+        passage_id: 'passage-1',
+        page_number: 1,
+        model,
+        prediction_basis: 'model_only_v1',
+        prediction: 'Unsafe result.',
+        usage: {
+          input_tokens: 1,
+          output_tokens: 1,
+          total_tokens: 2,
+          reasoning_tokens: 0,
+        },
+        estimated_cost_usd: 0.001,
+        pricing_version: 'test',
+      })}`,
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(event)) as typeof fetch,
+    )
+    const onPrediction = vi.fn()
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      onPrediction,
+      { jobBases: { 'job-1': 'model_only_v1' } },
+    )).rejects.toThrow('invalid prediction event')
+    expect(onPrediction).not.toHaveBeenCalled()
+  })
+
+  it.each(['', '   '])('rejects an empty passage ID %j', async (passageId) => {
+    const event = [
+      'event: passage.prediction',
+      `data: ${JSON.stringify({
+        job_id: 'job-1',
+        passage_id: passageId,
+        page_number: 1,
+        model: 'gpt-6-astra',
+        prediction_basis: 'model_only_v1',
+        prediction: 'Result with no display target.',
+        usage: {
+          input_tokens: 1,
+          output_tokens: 1,
+          total_tokens: 2,
+          reasoning_tokens: 0,
+        },
+        estimated_cost_usd: 0.001,
+        pricing_version: 'test',
+      })}`,
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(event)) as typeof fetch,
+    )
+    const onPrediction = vi.fn()
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      onPrediction,
+      { jobBases: { 'job-1': 'model_only_v1' } },
+    )).rejects.toThrow('invalid prediction event')
+    expect(onPrediction).not.toHaveBeenCalled()
+  })
+
+  it('trims outer model output whitespace while preserving paragraphs', async () => {
+    const event = [
+      'event: passage.prediction',
+      `data: ${JSON.stringify({
+        job_id: 'job-1',
+        passage_id: 'passage-1',
+        page_number: 1,
+        model: ' gpt-6-astra ',
+        prediction_basis: 'model_only_v1',
+        prediction: '\n  First paragraph.\n\nSecond paragraph.  \n',
+        usage: {
+          input_tokens: 1,
+          output_tokens: 1,
+          total_tokens: 2,
+          reasoning_tokens: 0,
+        },
+        estimated_cost_usd: 0.001,
+        pricing_version: 'test',
+      })}`,
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(event)) as typeof fetch,
+    )
+    const onPrediction = vi.fn()
+
+    await service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      onPrediction,
+      { jobBases: { 'job-1': 'model_only_v1' } },
+    )
+
+    expect(onPrediction).toHaveBeenCalledWith(expect.objectContaining({
+      model: 'GPT-6 Astra',
+      text: 'First paragraph.\n\nSecond paragraph.',
+    }))
+  })
+
   it.each([
     ['missing', ''],
     ['unknown', ',"prediction_basis":"experimental_v2"'],
@@ -186,6 +316,36 @@ describe('createHttpPredictionService', () => {
       onPrediction,
       { jobBases: { 'job-1': 'model_only_v1' } },
     )).rejects.toThrow('prediction basis changed')
+    expect(onPrediction).not.toHaveBeenCalled()
+  })
+
+  it('rejects a result whose passage differs from the scheduled job', async () => {
+    const event = [
+      'event: passage.prediction',
+      'data: {"job_id":"job-1","passage_id":"passage-2","page_number":2,"model":"gpt-6-astra","prediction_basis":"model_only_v1","prediction":"Wrongly attributed result.","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2,"reasoning_tokens":0},"estimated_cost_usd":0.001,"pricing_version":"test"}',
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => new Response(event)) as typeof fetch,
+    )
+    const onPrediction = vi.fn()
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      onPrediction,
+      {
+        jobBases: { 'job-1': 'model_only_v1' },
+        jobPassages: { 'job-1': 'passage-1' },
+      },
+    )).rejects.toThrow('prediction passage changed')
     expect(onPrediction).not.toHaveBeenCalled()
   })
 

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { TEST_PASSAGES, TEST_PREDICTIONS } from '../../test/fixtures'
 import type { PredictionBasis } from '../../types'
+import '../../styles/global.css'
 import { PredictionSidebar } from './PredictionSidebar'
 
 describe('PredictionSidebar', () => {
@@ -27,6 +28,134 @@ describe('PredictionSidebar', () => {
     expect(screen.getByText('Predicting hidden passages…')).toBeInTheDocument()
     expect(screen.getAllByText('GPT-6 Astra')).toHaveLength(1)
     expect(container.querySelector('.prediction-model-name')).toHaveTextContent('GPT-6 Astra')
+  })
+
+  it('uses passage order when prediction events arrive out of order', () => {
+    render(
+      <PredictionSidebar
+        passages={TEST_PASSAGES}
+        predictions={[...TEST_PREDICTIONS].reverse()}
+        phase="complete"
+        error={null}
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    expect(screen.getAllByRole('button', { name: /Open Passage/ }).map(
+      (card) => card.getAttribute('aria-label'),
+    )).toEqual([
+      'Open Passage 1 on page 1',
+      'Open Passage 2 on page 1',
+      'Open Passage 3 on page 2',
+    ])
+  })
+
+  it('does not show an empty-state contradiction beside retained predictions', () => {
+    render(
+      <PredictionSidebar
+        passages={TEST_PASSAGES}
+        predictions={TEST_PREDICTIONS.slice(0, 1)}
+        phase="empty"
+        error={null}
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByText(TEST_PREDICTIONS[0].text)).toBeInTheDocument()
+    expect(screen.queryByText(
+      'No model predictions are available for this document.',
+    )).not.toBeInTheDocument()
+  })
+
+  it('ignores predictions for passages that are no longer in the document', () => {
+    const stalePrediction = {
+      ...TEST_PREDICTIONS[0],
+      passageId: 'removed-passage',
+      model: 'Stale model name',
+    }
+    const { container } = render(
+      <PredictionSidebar
+        passages={TEST_PASSAGES}
+        predictions={[stalePrediction]}
+        phase="empty"
+        error={null}
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    expect(screen.queryByText(stalePrediction.text)).not.toBeInTheDocument()
+    expect(screen.queryByText('Stale model name')).not.toBeInTheDocument()
+    expect(container.querySelectorAll('.prediction-card')).toHaveLength(0)
+    expect(screen.getByText(
+      'No model predictions are available for this document.',
+    )).toBeInTheDocument()
+  })
+
+  it('preserves prediction paragraphs and wraps unbroken model output', () => {
+    const text = `First paragraph.\n\n${'x'.repeat(500)}`
+    const { container } = render(
+      <PredictionSidebar
+        passages={TEST_PASSAGES}
+        predictions={[{ ...TEST_PREDICTIONS[0], text }]}
+        phase="complete"
+        error={null}
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    const output = container.querySelector('.prediction-text')
+    expect(output).toHaveTextContent('First paragraph.')
+    expect(output?.textContent).toBe(text)
+    expect(output).toHaveStyle({
+      overflowWrap: 'anywhere',
+      whiteSpace: 'pre-wrap',
+    })
+  })
+
+  it('uses current passage metadata instead of stale event page metadata', () => {
+    render(
+      <PredictionSidebar
+        passages={[{ ...TEST_PASSAGES[0], page: 7 }]}
+        predictions={[{ ...TEST_PREDICTIONS[0], page: 1 }]}
+        phase="complete"
+        error={null}
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('button', {
+      name: 'Open Passage 1 on page 7',
+    })).toHaveTextContent('Page 7')
+    expect(screen.queryByText('Page 1')).not.toBeInTheDocument()
+  })
+
+  it('keeps completed cards visible when a later stream error is shown', () => {
+    render(
+      <PredictionSidebar
+        passages={TEST_PASSAGES}
+        predictions={TEST_PREDICTIONS.slice(0, 1)}
+        phase="failed"
+        error="The later prediction could not be completed."
+        activePassageId={null}
+        onSelectPassage={vi.fn()}
+        onDismissSelection={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'The later prediction could not be completed.',
+    )
+    expect(screen.getByText(TEST_PREDICTIONS[0].text)).toBeInTheDocument()
   })
 
   it('navigates only when a card is activated, not when it is hovered', () => {

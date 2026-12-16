@@ -4,6 +4,7 @@ import { usePredictionStream } from '../../hooks/usePredictionStream'
 import {
   BackendApiError,
   backendApi as defaultBackendApi,
+  type AnalysisJobRecord,
   type BackendApi,
   type BackendPassageRecord,
   type BackendReadiness,
@@ -20,6 +21,7 @@ import type {
   PredictionBasis,
 } from '../../types'
 import { PredictionSidebar } from '../predictions/PredictionSidebar'
+import { orderedPredictionsForPassages } from '../predictions/predictionDisplay'
 import { PdfViewer } from '../viewer/PdfViewer'
 import { getEffectivePassageId } from './selectionState'
 import { initialWorkspaceState, workspaceReducer } from './workspaceReducer'
@@ -93,6 +95,9 @@ export function DocumentWorkspace({
   const [predictionJobBases, setPredictionJobBases] = useState<
     Record<string, PredictionBasis>
   >({})
+  const [predictionJobPassages, setPredictionJobPassages] = useState<
+    Record<string, string>
+  >({})
   const predictionJobBasesRef = useRef<Readonly<Record<string, PredictionBasis>>>({})
   predictionJobBasesRef.current = predictionJobBases
   const passageTargets = useRef(new Map<string, HTMLElement>())
@@ -113,6 +118,7 @@ export function DocumentWorkspace({
     uploadedPredictionService,
     predictionRunKey,
     predictionJobBases,
+    predictionJobPassages,
   )
   const backendReady = backendDocument?.status === 'ready'
     && Boolean(document.backendDocumentId)
@@ -139,6 +145,7 @@ export function DocumentWorkspace({
     setReadinessRevision(0)
     setPredictionRunKey(0)
     setPredictionJobBases({})
+    setPredictionJobPassages({})
     passageRequest.current?.abort()
     passageRequest.current = null
     contextRequest.current?.abort()
@@ -236,7 +243,7 @@ export function DocumentWorkspace({
   }, [state.page, state.pinnedId])
 
   const passages = state.passages
-  const predictions = modelStream.predictions
+  const predictions = orderedPredictionsForPassages(passages, modelStream.predictions)
   const phase = modelStream.phase
   const activePassageId = getEffectivePassageId(state.hoveredId, state.pinnedId)
   const deletionInProgress = backendDocument?.status === 'deleting'
@@ -266,6 +273,7 @@ export function DocumentWorkspace({
     setAnalysisError(null)
     setPredictionRunKey(0)
     setPredictionJobBases({})
+    setPredictionJobPassages({})
     contextRequest.current?.abort()
     const controller = new AbortController()
     contextRequest.current = controller
@@ -318,6 +326,7 @@ export function DocumentWorkspace({
         setPredictionJobBases(Object.fromEntries(
           recovered.jobs.map((job) => [job.id, job.prediction_basis]),
         ))
+        setPredictionJobPassages(jobPassages(recovered.jobs))
         setPredictionRunKey((current) => current + 1)
       }
     } catch (error) {
@@ -378,6 +387,7 @@ export function DocumentWorkspace({
       if (samePredictionJobBases(predictionJobBasesRef.current, jobBases)) return
       setAnalysisScheduleStatus('running')
       setPredictionJobBases(jobBases)
+      setPredictionJobPassages(jobPassages(recovered.jobs))
       setPredictionRunKey((current) => current + 1)
     }).catch((error: unknown) => {
       if (!isAbortError(error) && !controller.signal.aborted) {
@@ -634,6 +644,7 @@ export function DocumentWorkspace({
       }
       setAnalysisScheduleStatus('running')
       setPredictionJobBases({ [job.id]: job.prediction_basis })
+      setPredictionJobPassages({ [job.id]: job.passage_id })
       setPredictionRunKey((current) => current + 1)
       analysisRunId.current = null
     } catch (error) {
@@ -694,6 +705,7 @@ export function DocumentWorkspace({
       }
       setAnalysisScheduleStatus('running')
       setPredictionJobBases(jobBases)
+      setPredictionJobPassages(jobPassages(result.accepted_jobs))
       setPredictionRunKey((current) => current + 1)
       analysisRunId.current = null
     } catch (error) {
@@ -1209,6 +1221,10 @@ function toPassage(record: BackendPassageRecord): Passage {
     page: record.page_number,
     rects: record.rects,
   }
+}
+
+function jobPassages(jobs: readonly AnalysisJobRecord[]): Record<string, string> {
+  return Object.fromEntries(jobs.map((job) => [job.id, job.passage_id]))
 }
 
 function createIdempotencyKey(): string {
