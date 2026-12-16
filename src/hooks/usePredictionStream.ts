@@ -25,6 +25,7 @@ export function usePredictionStream(
   const [phaseRunKey, setPhaseRunKey] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [retryable, setRetryable] = useState(true)
+  const [failedPassageIds, setFailedPassageIds] = useState<readonly string[]>([])
 
   useEffect(() => {
     if (!document || runKey < 1) {
@@ -33,6 +34,7 @@ export function usePredictionStream(
       setPhaseRunKey(0)
       setError(null)
       setRetryable(true)
+      setFailedPassageIds([])
       return
     }
     const controller = new AbortController()
@@ -41,6 +43,7 @@ export function usePredictionStream(
     setPhase('predicting')
     setError(null)
     setRetryable(true)
+    setFailedPassageIds([])
 
     void service.stream(document, controller.signal, (prediction) => {
       if (controller.signal.aborted) return
@@ -62,11 +65,14 @@ export function usePredictionStream(
       if (controller.signal.aborted) return
       setError(reason instanceof Error ? reason.message : 'Predictions are unavailable.')
       setRetryable(!(reason instanceof PredictionStreamError) || reason.retryable)
+      setFailedPassageIds(
+        reason instanceof PredictionStreamError ? reason.failedPassageIds : [],
+      )
       setPhase('failed')
     })
 
     return () => controller.abort()
   }, [document, jobBases, jobPassages, jobRevisions, runKey, service])
 
-  return { predictions, phase, phaseRunKey, error, retryable }
+  return { predictions, phase, phaseRunKey, error, retryable, failedPassageIds }
 }

@@ -944,6 +944,9 @@ export function DocumentWorkspace({
                   ? 'Predictions are unavailable for this passage.'
                   : contextStatus === 'preparing'
                     ? 'Preparing this passage…'
+                  : activePassageId
+                    && modelStream.failedPassageIds.includes(activePassageId)
+                    ? 'This prediction could not be completed. Select Predict to try again.'
                     : contextStatus === 'ready'
                       ? analysisScheduleStatus === 'running'
                         ? 'Prediction is running…'

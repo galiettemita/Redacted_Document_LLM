@@ -66,7 +66,10 @@ describe('prediction event processor audit findings', () => {
         jobBases: { 'current-job': 'model_only_v1' },
         jobPassages: { 'current-job': 'passage-1' },
       },
-    )).rejects.toThrow(/Passage changed during prediction/)
+    )).rejects.toMatchObject({
+      message: 'One or more predictions could not be completed. Select Predict to try again.',
+      failedPassageIds: ['passage-1'],
+    })
   })
 
   it('rejects a successful HTML response instead of treating it as an empty SSE stream', async () => {

@@ -835,6 +835,59 @@ describe('DocumentWorkspace', () => {
     })).toBeDisabled()
   })
 
+  it('shows a safe failure on only the passage that failed processing', async () => {
+    vi.useRealTimers()
+    const jobs = [savedPassage, detectedSecondPassage].map(stagedAnalysisJob)
+    const stream = vi.fn<PredictionService['stream']>(async () => {
+      throw new PredictionStreamError(
+        'One or more predictions could not be completed. Select Predict to try again.',
+        { failedPassageIds: [detectedSecondPassage.id] },
+      )
+    })
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue({
+        ...stagedReadiness,
+        staged_document_prediction_policy: {
+          target_fraction: '1.0',
+          max_predictions_per_document: 18,
+        },
+      }),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      scheduleDocumentAnalysis: vi.fn().mockResolvedValue({
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: jobs,
+        deferred_passage_ids: [],
+        blockers: [],
+      }),
+    })
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+    const button = await screen.findByRole('button', {
+      name: 'Predict available passages',
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'One or more predictions could not be completed. Select Predict to try again.',
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Passage 2 redaction' }))
+    expect(await screen.findByText(
+      'This prediction could not be completed. Select Predict to try again.',
+    )).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Passage 1 redaction' }))
+    expect(screen.queryByText(
+      'This prediction could not be completed. Select Predict to try again.',
+    )).not.toBeInTheDocument()
+  })
+
   it('rejects an overlapping staged partition before opening the event stream', async () => {
     vi.useRealTimers()
     const firstJob = {

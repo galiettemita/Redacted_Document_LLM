@@ -429,7 +429,10 @@ describe('createHttpPredictionService', () => {
       new AbortController().signal,
       vi.fn(),
       { jobBases: { 'job-1': 'model_only_v1' } },
-    )).rejects.toThrow('Provider retry budget was exhausted')
+    )).rejects.toMatchObject({
+      message: 'One or more predictions could not be completed. Select Predict to try again.',
+      failedPassageIds: ['passage-1'],
+    })
   })
 
   it('reports a terminal failure only once when status and error events describe the same cause', async () => {
@@ -446,7 +449,7 @@ describe('createHttpPredictionService', () => {
       vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
 
-    await expect(service.stream(
+    const failure = await service.stream(
       {
         id: 'uploaded-1',
         filename: 'archive.pdf',
@@ -457,13 +460,19 @@ describe('createHttpPredictionService', () => {
       new AbortController().signal,
       vi.fn(),
       { jobBases: { 'job-1': 'model_only_v1' } },
-    )).rejects.toThrow(/^Provider retry budget was exhausted$/)
+    ).catch((error: unknown) => error)
+
+    expect(failure).toMatchObject({
+      message: 'One or more predictions could not be completed. Select Predict to try again.',
+      failedPassageIds: ['passage-1'],
+    })
+    expect(String(failure)).not.toContain('Provider retry budget')
   })
 
   it('maps spend-cap exhaustion to a neutral non-retryable stream error', async () => {
     const body = [
       'event: passage.error',
-      'data: {"job_id":"job-1","code":"spend_cap_exceeded","detail":"spend_cap_microusd=20000000"}',
+      'data: {"job_id":"job-1","passage_id":"passage-1","code":"spend_cap_exceeded","detail":"spend_cap_microusd=20000000"}',
       '',
       '',
     ].join('\n')
@@ -488,7 +497,44 @@ describe('createHttpPredictionService', () => {
     expect(failure).toMatchObject({
       message: 'More predictions are unavailable under the current spending limit.',
       retryable: false,
+      failedPassageIds: ['passage-1'],
     })
+  })
+
+  it('reconnects when an event stream stops producing data', async () => {
+    const stalled = new ReadableStream<Uint8Array>({
+      start() {},
+    })
+    const completed = [
+      'event: passage.prediction',
+      'data: {"job_id":"job-1","passage_id":"passage-1","page_number":1,"model":"gpt-6-astra","prediction_basis":"model_only_v1","prediction":"Recovered after reconnect.","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2,"reasoning_tokens":0},"estimated_cost_usd":0.001,"pricing_version":"test"}',
+      '',
+      '',
+    ].join('\n')
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(sseResponse(stalled))
+      .mockResolvedValueOnce(sseResponse(completed))
+    const service = createHttpPredictionService(fetchMock as typeof fetch, {
+      inactivityTimeoutMs: 10,
+    })
+    const results: string[] = []
+
+    const stream = service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      (prediction) => results.push(prediction.text),
+      { jobBases: { 'job-1': 'model_only_v1' } },
+    )
+    await stream
+
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(results).toEqual(['Recovered after reconnect.'])
   })
 
   it('fails fast on a permanent HTTP response', async () => {

@@ -22,12 +22,14 @@ interface PredictionEventPayload {
 
 interface ErrorEventPayload {
   job_id: string
+  passage_id: string
   code: string
   detail: string
 }
 
 interface StatusEventPayload {
   job_id: string
+  passage_id: string
   status: 'blocked' | 'queued' | 'running' | 'complete' | 'failed' | 'cancelled'
   error_code: string | null
   error_detail: string | null
@@ -35,9 +37,14 @@ interface StatusEventPayload {
 
 class PredictionEventError extends PredictionStreamError {}
 class RetryablePredictionTransportError extends Error {}
+const STREAM_INACTIVITY_TIMEOUT_MS = 45_000
+const SAFE_RUN_FAILURE_MESSAGE = (
+  'One or more predictions could not be completed. Select Predict to try again.'
+)
 
 export function createHttpPredictionService(
   fetchImplementation?: typeof fetch,
+  configuration: { inactivityTimeoutMs?: number } = {},
 ): PredictionService {
   const fetchRequest: typeof fetch = (...arguments_) => (
     (fetchImplementation ?? globalThis.fetch)(...arguments_)
@@ -138,17 +145,21 @@ export function createHttpPredictionService(
               const failure = parseTerminalStatus(value)
               if (failure) failures.set(`${failure.job_id}:${failure.code}`, failure)
             }
-          })
+          }, configuration.inactivityTimeoutMs ?? STREAM_INACTIVITY_TIMEOUT_MS)
           if (failures.size > 0) {
             const values = [...failures.values()]
+            const failedPassageIds = [...new Set(
+              values.map((failure) => failure.passage_id),
+            )]
             if (values.some((failure) => failure.code === 'spend_cap_exceeded')) {
               throw new PredictionEventError(
                 'More predictions are unavailable under the current spending limit.',
-                { retryable: false },
+                { retryable: false, failedPassageIds },
               )
             }
             throw new PredictionEventError(
-              values.map((failure) => failure.detail).join('; '),
+              SAFE_RUN_FAILURE_MESSAGE,
+              { failedPassageIds },
             )
           }
           return
@@ -169,14 +180,20 @@ async function readEventStream(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   onEvent: (id: string | null, event: string, data: string) => void,
+  inactivityTimeoutMs: number,
 ): Promise<void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
   let buffer = ''
+  let completed = false
   try {
     while (true) {
       if (signal.aborted) throw new DOMException('Prediction stream aborted.', 'AbortError')
-      const { done, value } = await reader.read()
+      const { done, value } = await readStreamChunk(
+        reader,
+        signal,
+        inactivityTimeoutMs,
+      )
       buffer += decoder.decode(value, { stream: !done }).replaceAll('\r\n', '\n')
       let boundary = buffer.indexOf('\n\n')
       while (boundary >= 0) {
@@ -185,12 +202,50 @@ async function readEventStream(
         emitFrame(frame, onEvent)
         boundary = buffer.indexOf('\n\n')
       }
-      if (done) break
+      if (done) {
+        completed = true
+        break
+      }
     }
     if (buffer.trim()) emitFrame(buffer, onEvent)
   } finally {
+    if (!completed) {
+      await reader.cancel().catch(() => undefined)
+    }
     reader.releaseLock()
   }
+}
+
+function readStreamChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  signal: AbortSignal,
+  inactivityTimeoutMs: number,
+): Promise<ReadableStreamReadResult<Uint8Array>> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (
+      action: () => void,
+    ) => {
+      if (settled) return
+      settled = true
+      globalThis.clearTimeout(timeout)
+      signal.removeEventListener('abort', onAbort)
+      action()
+    }
+    const onAbort = () => finish(() => {
+      reject(new DOMException('Prediction stream aborted.', 'AbortError'))
+    })
+    const timeout = globalThis.setTimeout(() => finish(() => {
+      reject(new RetryablePredictionTransportError(
+        'The prediction event stream stopped responding.',
+      ))
+    }), inactivityTimeoutMs)
+    signal.addEventListener('abort', onAbort, { once: true })
+    void reader.read().then(
+      (result) => finish(() => resolve(result)),
+      (error: unknown) => finish(() => reject(error)),
+    )
+  })
 }
 
 function emitFrame(
@@ -301,6 +356,9 @@ function parseError(value: unknown): ErrorEventPayload {
     || !('job_id' in value)
     || typeof value.job_id !== 'string'
     || !value.job_id.trim()
+    || !('passage_id' in value)
+    || typeof value.passage_id !== 'string'
+    || !value.passage_id.trim()
     || !('code' in value)
     || typeof value.code !== 'string'
     || !value.code.trim()
@@ -312,6 +370,7 @@ function parseError(value: unknown): ErrorEventPayload {
   }
   return {
     job_id: value.job_id.trim(),
+    passage_id: value.passage_id.trim(),
     code: value.code.trim(),
     detail: value.detail.trim(),
   }
@@ -343,7 +402,9 @@ function parseTerminalStatus(value: unknown): ErrorEventPayload | null {
     && payload.status !== 'failed'
     && payload.status !== 'cancelled') return null
   if (
-    typeof payload.error_code !== 'string'
+    typeof payload.passage_id !== 'string'
+    || !payload.passage_id.trim()
+    || typeof payload.error_code !== 'string'
     || !payload.error_code.trim()
     || typeof payload.error_detail !== 'string'
     || !payload.error_detail.trim()
@@ -354,6 +415,7 @@ function parseTerminalStatus(value: unknown): ErrorEventPayload | null {
   }
   return {
     job_id: payload.job_id.trim(),
+    passage_id: payload.passage_id.trim(),
     code: payload.error_code.trim(),
     detail: payload.error_detail.trim(),
   }

@@ -1,5 +1,6 @@
 import { renderHook, waitFor } from '@testing-library/react'
 import type { PredictionService } from '../services/predictionService'
+import { PredictionStreamError } from '../services/predictionService'
 import type { DocumentDescriptor, PredictionBasis } from '../types'
 import { usePredictionStream } from './usePredictionStream'
 
@@ -127,5 +128,30 @@ describe('usePredictionStream', () => {
         text: 'Earlier completed result',
       }),
     ])
+  })
+
+  it('exposes only the passage IDs attached to a safe stream failure', async () => {
+    const service: PredictionService = {
+      async stream() {
+        throw new PredictionStreamError(
+          'One or more predictions could not be completed. Select Predict to try again.',
+          { failedPassageIds: ['passage-2'] },
+        )
+      },
+    }
+    const jobBases = { 'job-2': 'model_only_v1' } as const
+
+    const { result } = renderHook(() => usePredictionStream(
+      document,
+      service,
+      1,
+      jobBases,
+    ))
+
+    await waitFor(() => expect(result.current.phase).toBe('failed'))
+    expect(result.current.failedPassageIds).toEqual(['passage-2'])
+    expect(result.current.error).toBe(
+      'One or more predictions could not be completed. Select Predict to try again.',
+    )
   })
 })
