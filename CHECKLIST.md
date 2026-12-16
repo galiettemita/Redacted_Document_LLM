@@ -30,6 +30,8 @@
 - [x] Show the actual GPT model beneath the Predictions heading only after a real provider result exists, while keeping empty and fictional-demo states unlabeled.
 - [x] Complete an independent software-quality and production-readiness review against the written design.
 - [x] Audit and harden every prediction-display boundary: preserve document order, suppress stale passage results and contradictory empty states, bind streamed jobs to their scheduled passages, normalize malformed output, preserve readable paragraphs, wrap unbroken text, and enforce measured frontend coverage thresholds.
+- [x] Complete a diagnostic-only second prediction UI/processor audit and record twelve additional reproducible defects as strict expected-failure tests without changing production behavior.
+  - [ ] Resolve the recorded expected failures in a separately authorized implementation pass, converting each test to an ordinary regression test as its root cause is fixed.
 
 ## Real retrieval-assisted backend
 

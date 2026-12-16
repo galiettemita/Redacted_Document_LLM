@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
@@ -143,6 +144,38 @@ class RecordingRetrieval:
             documents=retrieval.documents,
             serialized_documents=retrieval.serialized_documents,
         )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="orchestrator does not validate the prediction passage before display persistence",
+)
+def test_orchestrator_rejects_a_prediction_for_a_different_passage(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    app, document, passage = create_test_app_and_passage(tmp_path)
+    install_fake_preparation(monkeypatch, calls=[])
+    _prepare(app, passage.id)
+    job_id = _schedule_ready(
+        app,
+        document.id,
+        passage.id,
+        passage.revision,
+        basis=PredictionBasis.MODEL_ONLY_V1,
+    )
+
+    class WrongPassageGateway(RecordingGateway):
+        def generate_model_only_prediction(self, *args, **kwargs) -> PredictionRecord:
+            prediction = super().generate_model_only_prediction(*args, **kwargs)
+            return prediction.model_copy(update={"passage_id": uuid4()})
+
+    with pytest.raises(RuntimeError, match="passage"):
+        AnalysisOrchestrator(
+            database=app.state.database,
+            model=WrongPassageGateway(),
+            retrieval=None,
+        ).run(job_id)
 
 
 def test_model_only_orchestrator_skips_query_and_retrieval(

@@ -92,4 +92,19 @@ describe('FictionalDemoWorkspace', () => {
     fireEvent.keyDown(window, { key: 'Escape' })
     expect(onClose).toHaveBeenCalledOnce()
   })
+
+  it.fails('includes the completed prediction count in the mobile tab accessible name', async () => {
+    render(
+      <FictionalDemoWorkspace
+        onClose={vi.fn()}
+        returnLabel="Return to upload"
+      />,
+    )
+
+    await act(async () => vi.advanceTimersByTimeAsync(650))
+
+    expect(screen.getByRole('button', { name: /Predictions/ })).toHaveAccessibleName(
+      /Predictions.*1/,
+    )
+  })
 })
