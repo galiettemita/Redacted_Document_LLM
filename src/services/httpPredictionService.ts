@@ -3,7 +3,9 @@ import type { Prediction, PredictionBasis } from '../types'
 
 interface PredictionEventPayload {
   job_id: string
+  document_id?: string
   passage_id: string
+  passage_revision?: number
   page_number: number
   model: string
   prediction_basis: PredictionBasis
@@ -45,7 +47,11 @@ export function createHttpPredictionService(
       if (!document.backendDocumentId) {
         throw new Error('A persisted backend document is required for predictions.')
       }
-      const url = `/v1/documents/${encodeURIComponent(document.backendDocumentId)}/events`
+      const eventPath = `/v1/documents/${encodeURIComponent(document.backendDocumentId)}/events`
+      const jobIds = Object.keys(options?.jobBases ?? {})
+      const url = jobIds.length === 0
+        ? eventPath
+        : `${eventPath}?${jobIds.map((jobId) => `job_id=${encodeURIComponent(jobId)}`).join('&')}`
       const failures = new Map<string, ErrorEventPayload>()
       let lastEventId: string | null = null
       let reconnects = 0
@@ -92,6 +98,15 @@ export function createHttpPredictionService(
               if (expectedPassage && payload.passage_id !== expectedPassage) {
                 throw new PredictionEventError(
                   'The prediction passage changed after scheduling.',
+                )
+              }
+              const expectedRevision = options?.jobRevisions?.[payload.job_id]
+              if (expectedRevision !== undefined && (
+                payload.document_id !== document.backendDocumentId
+                || payload.passage_revision !== expectedRevision
+              )) {
+                throw new PredictionEventError(
+                  'The prediction document or passage revision changed after scheduling.',
                 )
               }
               onPrediction({

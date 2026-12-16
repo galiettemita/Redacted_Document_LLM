@@ -770,6 +770,7 @@ describe('DocumentWorkspace', () => {
       {
         jobBases: Object.fromEntries(jobs.map((job) => [job.id, job.prediction_basis])),
         jobPassages: Object.fromEntries(jobs.map((job) => [job.id, job.passage_id])),
+        jobRevisions: Object.fromEntries(jobs.map((job) => [job.id, job.passage_revision])),
       },
     )
   })
@@ -1484,6 +1485,10 @@ describe('DocumentWorkspace', () => {
           job.id,
           job.passage_id,
         ])),
+        jobRevisions: Object.fromEntries(jobs.map((job) => [
+          job.id,
+          job.passage_revision,
+        ])),
       },
     )
 
@@ -1925,6 +1930,9 @@ describe('DocumentWorkspace', () => {
         },
         jobPassages: {
           [`job-${detectedSecondPassage.id}`]: detectedSecondPassage.id,
+        },
+        jobRevisions: {
+          [`job-${detectedSecondPassage.id}`]: preparedContext.passage_revision,
         },
       },
     ))

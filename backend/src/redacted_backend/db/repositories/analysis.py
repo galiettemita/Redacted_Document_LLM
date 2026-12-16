@@ -505,19 +505,23 @@ class AnalysisJobRepository:
         self,
         document_id: UUID | str,
         event_id: int,
+        job_ids: list[UUID] | None = None,
     ) -> list[AnalysisEventRecord]:
-        models = self._session.scalars(
-            select(AnalysisEvent)
-            .where(
-                AnalysisEvent.document_id == str(document_id),
-                AnalysisEvent.id > event_id,
-            )
-            .order_by(AnalysisEvent.id)
-        ).all()
+        query = select(AnalysisEvent).where(
+            AnalysisEvent.document_id == str(document_id),
+            AnalysisEvent.id > event_id,
+        )
+        if job_ids is not None:
+            query = query.where(AnalysisEvent.job_id.in_([str(job_id) for job_id in job_ids]))
+        models = self._session.scalars(query.order_by(AnalysisEvent.id)).all()
         return [_event_record(model) for model in models]
 
-    def document_is_terminal(self, document_id: UUID | str) -> bool:
-        active = self._session.scalar(
+    def document_is_terminal(
+        self,
+        document_id: UUID | str,
+        job_ids: list[UUID] | None = None,
+    ) -> bool:
+        query = (
             select(func.count())
             .select_from(AnalysisJob)
             .where(
@@ -530,6 +534,9 @@ class AnalysisJobRepository:
                 ),
             )
         )
+        if job_ids is not None:
+            query = query.where(AnalysisJob.id.in_([str(job_id) for job_id in job_ids]))
+        active = self._session.scalar(query)
         return not bool(active)
 
     def document_has_active_jobs(self, document_id: UUID | str) -> bool:

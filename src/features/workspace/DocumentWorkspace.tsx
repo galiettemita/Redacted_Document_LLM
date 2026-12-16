@@ -98,6 +98,9 @@ export function DocumentWorkspace({
   const [predictionJobPassages, setPredictionJobPassages] = useState<
     Record<string, string>
   >({})
+  const [predictionJobRevisions, setPredictionJobRevisions] = useState<
+    Record<string, number>
+  >({})
   const predictionJobBasesRef = useRef<Readonly<Record<string, PredictionBasis>>>({})
   predictionJobBasesRef.current = predictionJobBases
   const passageTargets = useRef(new Map<string, HTMLElement>())
@@ -119,6 +122,7 @@ export function DocumentWorkspace({
     predictionRunKey,
     predictionJobBases,
     predictionJobPassages,
+    predictionJobRevisions,
   )
   const backendReady = backendDocument?.status === 'ready'
     && Boolean(document.backendDocumentId)
@@ -146,6 +150,7 @@ export function DocumentWorkspace({
     setPredictionRunKey(0)
     setPredictionJobBases({})
     setPredictionJobPassages({})
+    setPredictionJobRevisions({})
     passageRequest.current?.abort()
     passageRequest.current = null
     contextRequest.current?.abort()
@@ -274,6 +279,7 @@ export function DocumentWorkspace({
     setPredictionRunKey(0)
     setPredictionJobBases({})
     setPredictionJobPassages({})
+    setPredictionJobRevisions({})
     contextRequest.current?.abort()
     const controller = new AbortController()
     contextRequest.current = controller
@@ -327,6 +333,7 @@ export function DocumentWorkspace({
           recovered.jobs.map((job) => [job.id, job.prediction_basis]),
         ))
         setPredictionJobPassages(jobPassages(recovered.jobs))
+        setPredictionJobRevisions(jobRevisions(recovered.jobs))
         setPredictionRunKey((current) => current + 1)
       }
     } catch (error) {
@@ -388,6 +395,7 @@ export function DocumentWorkspace({
       setAnalysisScheduleStatus('running')
       setPredictionJobBases(jobBases)
       setPredictionJobPassages(jobPassages(recovered.jobs))
+      setPredictionJobRevisions(jobRevisions(recovered.jobs))
       setPredictionRunKey((current) => current + 1)
     }).catch((error: unknown) => {
       if (!isAbortError(error) && !controller.signal.aborted) {
@@ -645,6 +653,7 @@ export function DocumentWorkspace({
       setAnalysisScheduleStatus('running')
       setPredictionJobBases({ [job.id]: job.prediction_basis })
       setPredictionJobPassages({ [job.id]: job.passage_id })
+      setPredictionJobRevisions({ [job.id]: job.passage_revision })
       setPredictionRunKey((current) => current + 1)
       analysisRunId.current = null
     } catch (error) {
@@ -706,6 +715,7 @@ export function DocumentWorkspace({
       setAnalysisScheduleStatus('running')
       setPredictionJobBases(jobBases)
       setPredictionJobPassages(jobPassages(result.accepted_jobs))
+      setPredictionJobRevisions(jobRevisions(result.accepted_jobs))
       setPredictionRunKey((current) => current + 1)
       analysisRunId.current = null
     } catch (error) {
@@ -1225,6 +1235,10 @@ function toPassage(record: BackendPassageRecord): Passage {
 
 function jobPassages(jobs: readonly AnalysisJobRecord[]): Record<string, string> {
   return Object.fromEntries(jobs.map((job) => [job.id, job.passage_id]))
+}
+
+function jobRevisions(jobs: readonly AnalysisJobRecord[]): Record<string, number> {
+  return Object.fromEntries(jobs.map((job) => [job.id, job.passage_revision]))
 }
 
 function createIdempotencyKey(): string {

@@ -18,6 +18,7 @@ export interface PredictionService {
     options?: {
       jobBases?: Readonly<Record<string, PredictionBasis>>
       jobPassages?: Readonly<Record<string, string>>
+      jobRevisions?: Readonly<Record<string, number>>
     },
   ): Promise<void>
 }

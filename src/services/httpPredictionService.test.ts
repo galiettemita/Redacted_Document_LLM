@@ -41,7 +41,7 @@ describe('createHttpPredictionService', () => {
     )
 
     expect(fetchMock).toHaveBeenCalledWith(
-      '/v1/documents/document-1/events',
+      '/v1/documents/document-1/events?job_id=job-1',
       expect.objectContaining({
         headers: { Accept: 'text/event-stream' },
       }),
@@ -355,6 +355,57 @@ describe('createHttpPredictionService', () => {
     expect(onPrediction).not.toHaveBeenCalled()
   })
 
+  it.each([
+    ['different document', 'document-2', 7],
+    ['old passage revision', 'document-1', 6],
+  ])('rejects a result for a %s', async (_case, documentId, passageRevision) => {
+    const event = [
+      'event: passage.prediction',
+      `data: ${JSON.stringify({
+        job_id: 'job-1',
+        document_id: documentId,
+        passage_id: 'passage-1',
+        passage_revision: passageRevision,
+        page_number: 1,
+        model: 'gpt-6-astra',
+        prediction_basis: 'model_only_v1',
+        prediction: 'Wrongly attributed result.',
+        usage: {
+          input_tokens: 1,
+          output_tokens: 1,
+          total_tokens: 2,
+          reasoning_tokens: 0,
+        },
+        estimated_cost_usd: 0.001,
+        pricing_version: 'test',
+      })}`,
+      '',
+      '',
+    ].join('\n')
+    const service = createHttpPredictionService(
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
+    )
+    const onPrediction = vi.fn()
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      onPrediction,
+      {
+        jobBases: { 'job-1': 'model_only_v1' },
+        jobPassages: { 'job-1': 'passage-1' },
+        jobRevisions: { 'job-1': 7 },
+      },
+    )).rejects.toThrow('document or passage revision changed')
+    expect(onPrediction).not.toHaveBeenCalled()
+  })
+
   it('reports worker error events after consuming the terminal stream', async () => {
     const body = [
       'id: 8',
@@ -526,7 +577,7 @@ describe('createHttpPredictionService', () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      '/v1/documents/document-1/events',
+      '/v1/documents/document-1/events?job_id=job-1',
       expect.objectContaining({
         headers: {
           Accept: 'text/event-stream',

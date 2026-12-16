@@ -6,7 +6,7 @@ import time
 from collections.abc import Iterator
 from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, status
+from fastapi import APIRouter, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -564,6 +564,7 @@ def create_analysis_router(
     def document_events(
         document_id: UUID,
         last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
+        job_id: list[UUID] | None = Query(default=None),
     ) -> StreamingResponse:
         ready_database = _require_database(database)
         with ready_database.session_factory() as session:
@@ -574,7 +575,7 @@ def create_analysis_router(
                 )
         after = _last_event_id(last_event_id)
         return StreamingResponse(
-            _event_stream(ready_database, document_id, after),
+            _event_stream(ready_database, document_id, after, job_id),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -675,6 +676,7 @@ def _event_stream(
     database: Database,
     document_id: UUID,
     after: int,
+    job_ids: list[UUID] | None = None,
 ) -> Iterator[str]:
     cursor = after
     last_output = time.monotonic()
@@ -683,8 +685,8 @@ def _event_stream(
             if DocumentRepository(session).get_live(document_id) is None:
                 return
             repository = AnalysisJobRepository(session)
-            events = repository.events_after(document_id, cursor)
-            terminal = repository.document_is_terminal(document_id)
+            events = repository.events_after(document_id, cursor, job_ids)
+            terminal = repository.document_is_terminal(document_id, job_ids)
         for event in events:
             cursor = event.id
             data = json.dumps(event.payload, sort_keys=True, separators=(",", ":"))

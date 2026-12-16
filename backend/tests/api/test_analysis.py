@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from threading import Barrier
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, func, select
@@ -1531,6 +1531,24 @@ def test_document_events_are_ordered_sse_and_resume_after_last_event_id(
     assert "event: passage.status" in first.text
     assert '"job_id":"' + created["id"] + '"' in first.text
     event_id = first.text.split("id: ", 1)[1].split("\n", 1)[0]
+
+    filtered = asyncio.run(
+        request(
+            app,
+            "GET",
+            f"/v1/documents/{document.id}/events?job_id={created['id']}",
+        )
+    )
+    unrelated = asyncio.run(
+        request(
+            app,
+            "GET",
+            f"/v1/documents/{document.id}/events?job_id={uuid4()}",
+        )
+    )
+
+    assert '"job_id":"' + created["id"] + '"' in filtered.text
+    assert unrelated.text == ""
 
     resumed = asyncio.run(
         request(

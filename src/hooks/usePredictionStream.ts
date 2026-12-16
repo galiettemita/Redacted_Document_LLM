@@ -10,6 +10,7 @@ import type {
 
 const EMPTY_JOB_BASES: Readonly<Record<string, PredictionBasis>> = {}
 const EMPTY_JOB_PASSAGES: Readonly<Record<string, string>> = {}
+const EMPTY_JOB_REVISIONS: Readonly<Record<string, number>> = {}
 
 export function usePredictionStream(
   document: DocumentDescriptor | null,
@@ -17,6 +18,7 @@ export function usePredictionStream(
   runKey: number,
   jobBases: Readonly<Record<string, PredictionBasis>> = EMPTY_JOB_BASES,
   jobPassages: Readonly<Record<string, string>> = EMPTY_JOB_PASSAGES,
+  jobRevisions: Readonly<Record<string, number>> = EMPTY_JOB_REVISIONS,
 ) {
   const [predictions, setPredictions] = useState<Prediction[]>([])
   const [phase, setPhase] = useState<PredictionPhase>('idle')
@@ -53,7 +55,7 @@ export function usePredictionStream(
         ))
       })
       setPhase('partial')
-    }, { jobBases, jobPassages }).then(() => {
+    }, { jobBases, jobPassages, jobRevisions }).then(() => {
       if (controller.signal.aborted) return
       setPhase(completedCount > 0 ? 'complete' : 'empty')
     }).catch((reason: unknown) => {
@@ -64,7 +66,7 @@ export function usePredictionStream(
     })
 
     return () => controller.abort()
-  }, [document, jobBases, jobPassages, runKey, service])
+  }, [document, jobBases, jobPassages, jobRevisions, runKey, service])
 
   return { predictions, phase, phaseRunKey, error, retryable }
 }
