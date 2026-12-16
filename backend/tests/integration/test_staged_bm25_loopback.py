@@ -77,6 +77,7 @@ class FakeTwoStageProviderTransport:
         return ProviderHttpResponse(
             body={
                 "id": f"fake-response-{number}",
+                "model": "gpt-6-astra",
                 "status": "completed",
                 "output": [
                     {

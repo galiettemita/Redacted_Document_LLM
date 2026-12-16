@@ -264,10 +264,6 @@ def test_gateway_prediction_remains_linked_to_the_passage_and_trace() -> None:
     assert result.retrieval_trace_sha256
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="provider output text is coerced with str() instead of type-checked",
-)
 def test_gateway_rejects_non_string_prediction_output() -> None:
     response = _response("placeholder")
     response["output"][0]["content"][0]["text"] = {"unexpected": "object"}
@@ -283,10 +279,6 @@ def test_gateway_rejects_non_string_prediction_output() -> None:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="provider response model is not checked before the configured model is displayed",
-)
 def test_gateway_rejects_a_response_from_an_unexpected_model() -> None:
     response = _response("Prediction from the wrong model")
     response["model"] = "unexpected-provider-model"
@@ -299,6 +291,21 @@ def test_gateway_rejects_a_response_from_an_unexpected_model() -> None:
         gateway.generate_model_only_prediction(
             _example(),
             "unexpected-provider-model",
+        )
+
+
+def test_gateway_rejects_a_response_without_a_model() -> None:
+    response = _response("Prediction without model provenance")
+    response.pop("model")
+    gateway = OpenAIGateway(
+        transport=RecordingTransport([response]),
+        store=InMemoryGenerationStore(),
+    )
+
+    with pytest.raises(ModelGatewayError, match="model"):
+        gateway.generate_model_only_prediction(
+            _example(),
+            "missing-provider-model",
         )
 
 
@@ -629,6 +636,7 @@ def test_http_transport_excludes_generation_only_fields_from_token_count() -> No
 def _response(text: str) -> dict[str, Any]:
     return {
         "id": "resp-123",
+        "model": "gpt-6-astra",
         "status": "completed",
         "output": [
             {
@@ -662,6 +670,7 @@ def _bm25_retrieval() -> Bm25RetrievalTrace:
 def _refusal_response() -> dict[str, Any]:
     return {
         "id": "resp-refusal",
+        "model": "gpt-6-astra",
         "status": "completed",
         "output": [
             {

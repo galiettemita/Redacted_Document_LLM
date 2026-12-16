@@ -208,6 +208,7 @@ def test_upload_to_model_only_sse_uses_only_the_injected_fake_transport(
 def _fake_response(text: str) -> dict[str, Any]:
     return {
         "id": "fake-response-1",
+        "model": "gpt-6-astra",
         "status": "completed",
         "output": [
             {

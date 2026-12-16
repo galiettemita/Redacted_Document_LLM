@@ -943,6 +943,7 @@ def test_full_document_best_available_loopback_predicts_every_passage(
 def _fake_response(text: str, number: int) -> dict[str, Any]:
     return {
         "id": f"fake-response-{number}",
+        "model": "gpt-6-astra",
         "status": "completed",
         "output": [
             {

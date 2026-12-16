@@ -164,10 +164,7 @@ class AnalysisOrchestrator:
                 prediction_basis=record.prediction_basis,
                 before_generation=lambda: self._still_current(job_key),
             )
-        if prediction.prediction_basis != record.prediction_basis:
-            raise RuntimeError(
-                "Model prediction basis does not match the scheduled job"
-            )
+        _validate_prediction(prediction, example, record.prediction_basis)
         if not self._still_current(job_key):
             return
         with self.database.session_factory() as session, session.begin():
@@ -191,10 +188,7 @@ class AnalysisOrchestrator:
                 f"{job_key}:prediction",
                 before_generation=lambda: self._still_current(job_key),
             )
-        if prediction.prediction_basis != PredictionBasis.MODEL_ONLY_V1:
-            raise RuntimeError(
-                "Model prediction basis does not match the scheduled job"
-            )
+        _validate_prediction(prediction, example, PredictionBasis.MODEL_ONLY_V1)
         if not self._still_current(job_key):
             return
         with self.database.session_factory() as session, session.begin():
@@ -292,6 +286,17 @@ class AnalysisOrchestrator:
             if payload is not None and payload.get("_generation_state") == "claimed":
                 return None
             return payload
+
+
+def _validate_prediction(
+    prediction: PredictionRecord,
+    example: VisibleExample,
+    expected_basis: PredictionBasis,
+) -> None:
+    if prediction.passage_id != example.passage_id:
+        raise RuntimeError("Model prediction passage does not match the scheduled passage")
+    if prediction.prediction_basis != expected_basis:
+        raise RuntimeError("Model prediction basis does not match the scheduled job")
 
 
 @contextmanager

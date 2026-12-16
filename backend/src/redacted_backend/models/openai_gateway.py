@@ -435,6 +435,17 @@ class OpenAIGateway:
                 "provider_incomplete",
                 "Provider response did not complete",
             )
+        expected_model = request.get("model")
+        returned_model = body.get("model")
+        if (
+            not isinstance(expected_model, str)
+            or not expected_model
+            or returned_model != expected_model
+        ):
+            raise ModelGatewayError(
+                "provider_model_mismatch",
+                "Provider response model does not match the requested model",
+            )
         usage = _usage(body)
         if self.spend_budget is not None:
             try:
@@ -578,7 +589,13 @@ def _output_text(body: dict[str, Any]) -> str:
                     "Provider refused the requested generation",
                 )
             if content.get("type") == "output_text":
-                pieces.append(str(content.get("text") or ""))
+                text = content.get("text")
+                if not isinstance(text, str):
+                    raise ModelGatewayError(
+                        "output_invalid",
+                        "Provider output text is not a string",
+                    )
+                pieces.append(text)
     return "".join(pieces)
 
 

@@ -146,10 +146,6 @@ class RecordingRetrieval:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="orchestrator does not validate the prediction passage before display persistence",
-)
 def test_orchestrator_rejects_a_prediction_for_a_different_passage(
     tmp_path: Path,
     monkeypatch,
@@ -271,6 +267,52 @@ def test_model_only_orchestrator_resumes_a_stored_prediction_without_generation(
     assert job is not None
     assert job.status == "complete"
     assert job.prediction_payload["prediction"] == "Durably stored prediction"
+
+
+def test_model_only_orchestrator_rejects_a_stored_prediction_for_another_passage(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    app, document, passage = create_test_app_and_passage(tmp_path)
+    install_fake_preparation(monkeypatch, calls=[])
+    _prepare(app, passage.id)
+    job_id = _schedule_ready(
+        app,
+        document.id,
+        passage.id,
+        passage.revision,
+        basis=PredictionBasis.MODEL_ONLY_V1,
+    )
+    stored = PredictionRecord(
+        passage_id=uuid4(),
+        prediction_basis=PredictionBasis.MODEL_ONLY_V1,
+        prediction="Prediction for a different passage",
+        prompt_sha256="7" * 64,
+        request_sha256="8" * 64,
+        retrieval_trace_sha256=None,
+        provider_response_id="resp-stored",
+        provider_request_id="req-stored",
+        input_tokens=700,
+        usage=_usage(700, 70),
+        estimated_cost_usd=0.01,
+        pricing_version="test-pricing",
+    )
+    with app.state.database.session_factory() as session, session.begin():
+        job = session.get(AnalysisJob, job_id)
+        assert job is not None
+        job.prediction_payload = stored.model_dump(mode="json")
+
+    with pytest.raises(RuntimeError, match="passage"):
+        AnalysisOrchestrator(
+            database=app.state.database,
+            model=RecordingGateway(),
+            retrieval=None,
+        ).run(job_id)
+
+    with app.state.database.session_factory() as session:
+        job = session.get(AnalysisJob, job_id)
+    assert job is not None
+    assert job.status != "complete"
 
 
 def test_deleted_passage_cancels_model_only_before_generation(
