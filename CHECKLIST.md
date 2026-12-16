@@ -32,6 +32,7 @@
 - [x] Audit and harden every prediction-display boundary: preserve document order, suppress stale passage results and contradictory empty states, bind streamed jobs to their scheduled passages, normalize malformed output, preserve readable paragraphs, wrap unbroken text, and enforce measured frontend coverage thresholds.
 - [x] Complete a diagnostic-only second prediction UI/processor audit and record twelve additional reproducible defects as strict expected-failure tests without changing production behavior.
   - [x] Resolve every recorded UI and processor failure in the authorized implementation pass, converting each case to an ordinary regression test and covering stream ownership, transport retries, provenance, safe passage-scoped failures, and accessibility state.
+- [x] Create and live-verify a two-page fictional redacted PDF fixture with six detected, query-ready passages for the hardened site, without making a paid model call.
 
 ## Real retrieval-assisted backend
 
