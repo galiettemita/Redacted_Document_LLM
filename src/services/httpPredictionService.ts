@@ -32,6 +32,7 @@ interface StatusEventPayload {
 }
 
 class PredictionEventError extends PredictionStreamError {}
+class RetryablePredictionTransportError extends Error {}
 
 export function createHttpPredictionService(
   fetchImplementation?: typeof fetch,
@@ -54,8 +55,19 @@ export function createHttpPredictionService(
           if (lastEventId !== null) headers['Last-Event-ID'] = lastEventId
           const response = await fetchRequest(url, { headers, signal })
           if (!response.ok) {
+            const message = `The prediction event stream failed (${response.status}).`
+            if (isTransientStatus(response.status)) {
+              throw new RetryablePredictionTransportError(message)
+            }
+            throw new PredictionEventError(message)
+          }
+          const mediaType = response.headers.get('Content-Type')
+            ?.split(';', 1)[0]
+            .trim()
+            .toLowerCase()
+          if (mediaType !== 'text/event-stream') {
             throw new PredictionEventError(
-              `The prediction event stream failed (${response.status}).`,
+              'The prediction event stream returned an invalid content type.',
             )
           }
           if (!response.body) {
@@ -273,16 +285,21 @@ function parseError(value: unknown): ErrorEventPayload {
     || value === null
     || !('job_id' in value)
     || typeof value.job_id !== 'string'
-    || !value.job_id
+    || !value.job_id.trim()
     || !('code' in value)
     || typeof value.code !== 'string'
+    || !value.code.trim()
     || !('detail' in value)
     || typeof value.detail !== 'string'
-    || !value.detail
+    || !value.detail.trim()
   ) {
     throw new PredictionEventError('The backend returned an invalid prediction error event.')
   }
-  return value as ErrorEventPayload
+  return {
+    job_id: value.job_id.trim(),
+    code: value.code.trim(),
+    detail: value.detail.trim(),
+  }
 }
 
 function parseTerminalStatus(value: unknown): ErrorEventPayload | null {
@@ -321,10 +338,14 @@ function parseTerminalStatus(value: unknown): ErrorEventPayload | null {
     )
   }
   return {
-    job_id: payload.job_id,
-    code: payload.error_code,
-    detail: payload.error_detail,
+    job_id: payload.job_id.trim(),
+    code: payload.error_code.trim(),
+    detail: payload.error_detail.trim(),
   }
+}
+
+function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 425 || status === 429 || status >= 500
 }
 
 function belongsToRun(

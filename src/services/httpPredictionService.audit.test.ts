@@ -1,5 +1,11 @@
 import { createHttpPredictionService } from './httpPredictionService'
 
+function sseResponse(body: BodyInit): Response {
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+  })
+}
+
 const document = {
   id: 'uploaded-1',
   filename: 'archive.pdf',
@@ -24,7 +30,7 @@ describe('prediction event processor audit findings', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(historical + currentPrediction)) as typeof fetch,
+      vi.fn(async () => sseResponse(historical + currentPrediction)) as typeof fetch,
     )
     const results: string[] = []
 
@@ -49,7 +55,7 @@ describe('prediction event processor audit findings', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(cancelled)) as typeof fetch,
+      vi.fn(async () => sseResponse(cancelled)) as typeof fetch,
     )
 
     await expect(service.stream(
@@ -63,7 +69,7 @@ describe('prediction event processor audit findings', () => {
     )).rejects.toThrow(/Passage changed during prediction/)
   })
 
-  it.fails('rejects a successful HTML response instead of treating it as an empty SSE stream', async () => {
+  it('rejects a successful HTML response instead of treating it as an empty SSE stream', async () => {
     const service = createHttpPredictionService(
       vi.fn(async () => new Response('<html>Proxy error</html>', {
         headers: { 'Content-Type': 'text/html' },
@@ -81,10 +87,10 @@ describe('prediction event processor audit findings', () => {
     )).rejects.toThrow(/event stream/i)
   })
 
-  it.fails('retries a transient HTTP failure before giving up on current predictions', async () => {
+  it('retries a transient HTTP failure before giving up on current predictions', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response('temporarily unavailable', { status: 503 }))
-      .mockResolvedValueOnce(new Response(currentPrediction))
+      .mockResolvedValueOnce(sseResponse(currentPrediction))
     const service = createHttpPredictionService(fetchMock as typeof fetch)
     const results: string[] = []
 
@@ -102,7 +108,7 @@ describe('prediction event processor audit findings', () => {
     expect(results).toEqual(['Current result.'])
   })
 
-  it.fails('rejects an invisible whitespace-only processor error', async () => {
+  it('rejects an invisible whitespace-only processor error', async () => {
     const body = [
       'event: passage.error',
       'data: {"job_id":"current-job","passage_id":"passage-1","code":"worker_error","detail":"   "}',
@@ -110,7 +116,7 @@ describe('prediction event processor audit findings', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(body)) as typeof fetch,
+      vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
 
     await expect(service.stream(

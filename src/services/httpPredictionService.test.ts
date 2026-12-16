@@ -1,6 +1,12 @@
 import { createHttpPredictionService } from './httpPredictionService'
 import { PredictionStreamError } from './predictionService'
 
+function sseResponse(body: BodyInit): Response {
+  return new Response(body, {
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+  })
+}
+
 describe('createHttpPredictionService', () => {
   it('maps a replayable SSE prediction to the real passage ID', async () => {
     const body = [
@@ -68,7 +74,7 @@ describe('createHttpPredictionService', () => {
       '',
       '',
     ].join('\n')
-    const service = createHttpPredictionService(vi.fn(async () => new Response(body)) as typeof fetch)
+    const service = createHttpPredictionService(vi.fn(async () => sseResponse(body)) as typeof fetch)
     const results: string[] = []
 
     await service.stream(
@@ -95,7 +101,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(body)) as typeof fetch,
+      vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
     const predictions: unknown[] = []
 
@@ -163,7 +169,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
     const onPrediction = vi.fn()
 
@@ -205,7 +211,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
     const onPrediction = vi.fn()
 
@@ -247,7 +253,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
     const onPrediction = vi.fn()
 
@@ -276,7 +282,7 @@ describe('createHttpPredictionService', () => {
   ])('rejects a %s prediction basis instead of guessing provenance', async (_name, basis) => {
     const event = `event: passage.prediction\ndata: {"job_id":"job-1","passage_id":"passage-1","page_number":1,"model":"gpt-6-astra"${basis},"prediction":"Unsafe result.","usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2,"reasoning_tokens":0},"estimated_cost_usd":0.001,"pricing_version":"test"}\n\n`
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
 
     await expect(service.stream(
@@ -300,7 +306,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
     const onPrediction = vi.fn()
 
@@ -327,7 +333,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(event)) as typeof fetch,
+      vi.fn(async () => sseResponse(event)) as typeof fetch,
     )
     const onPrediction = vi.fn()
 
@@ -358,7 +364,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(body)) as typeof fetch,
+      vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
 
     await expect(service.stream(
@@ -386,7 +392,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(body)) as typeof fetch,
+      vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
 
     await expect(service.stream(
@@ -411,7 +417,7 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const service = createHttpPredictionService(
-      vi.fn(async () => new Response(body)) as typeof fetch,
+      vi.fn(async () => sseResponse(body)) as typeof fetch,
     )
 
     const failure = await service.stream(
@@ -432,6 +438,46 @@ describe('createHttpPredictionService', () => {
       message: 'More predictions are unavailable under the current spending limit.',
       retryable: false,
     })
+  })
+
+  it('fails fast on a permanent HTTP response', async () => {
+    const fetchMock = vi.fn(async () => new Response('not found', { status: 404 }))
+    const service = createHttpPredictionService(fetchMock as typeof fetch)
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      new AbortController().signal,
+      vi.fn(),
+    )).rejects.toThrow('event stream failed (404)')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('stops a transient-response retry when the caller aborts', async () => {
+    const controller = new AbortController()
+    const fetchMock = vi.fn(async () => {
+      queueMicrotask(() => controller.abort())
+      return new Response('temporarily unavailable', { status: 503 })
+    })
+    const service = createHttpPredictionService(fetchMock as typeof fetch)
+
+    await expect(service.stream(
+      {
+        id: 'uploaded-1',
+        filename: 'archive.pdf',
+        source: 'blob:test',
+        mode: 'uploaded',
+        backendDocumentId: 'document-1',
+      },
+      controller.signal,
+      vi.fn(),
+    )).rejects.toMatchObject({ name: 'AbortError' })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
   })
 
   it('resumes a dropped stream from its last event ID', async () => {
@@ -460,8 +506,8 @@ describe('createHttpPredictionService', () => {
       '',
     ].join('\n')
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(interrupted))
-      .mockResolvedValueOnce(new Response(completed))
+      .mockResolvedValueOnce(sseResponse(interrupted))
+      .mockResolvedValueOnce(sseResponse(completed))
     const service = createHttpPredictionService(fetchMock as typeof fetch)
     const results: string[] = []
 
