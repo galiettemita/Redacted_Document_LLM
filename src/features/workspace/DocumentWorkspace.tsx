@@ -1292,7 +1292,9 @@ function predictionStatusTitle(
     || analysisScheduleStatus === 'blocked'
   ) return 'Predictions unavailable'
   if (contextStatus === 'ready' && passageCount > 0) return 'Ready to predict'
-  if (detectionStatus === 'ready') return 'No redactions detected'
+  if (detectionStatus === 'ready' && passageCount === 0) {
+    return 'No redactions detected'
+  }
   return 'Preparing document…'
 }
 
@@ -1318,7 +1320,7 @@ function predictionStatusMessage(
   if (contextStatus === 'ready' && passageCount > 0) {
     return `${passageCount} hidden ${passageCount === 1 ? 'passage is' : 'passages are'} ready.`
   }
-  if (detectionStatus === 'ready') {
+  if (detectionStatus === 'ready' && passageCount === 0) {
     return 'No hidden passages were detected. You can mark one manually.'
   }
   return 'Finding hidden passages and preparing them for prediction.'

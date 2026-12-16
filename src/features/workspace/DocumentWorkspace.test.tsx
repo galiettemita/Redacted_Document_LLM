@@ -353,6 +353,39 @@ describe('DocumentWorkspace', () => {
     expect(screen.queryByText('Predicted hidden passage')).not.toBeInTheDocument()
   })
 
+  it('keeps the document in preparation after redactions are detected and contexts are pending', async () => {
+    vi.useRealTimers()
+    const prepareDocumentContexts = vi.fn<BackendApi['prepareDocumentContexts']>(
+      () => new Promise(() => {}),
+    )
+    const api = apiWithCreate(undefined, {
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      prepareDocumentContexts,
+    })
+
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByRole('button', {
+      name: 'Passage 2 redaction',
+    })).toBeInTheDocument()
+    expect(screen.getByRole('heading', {
+      name: 'Preparing document…',
+    })).toBeInTheDocument()
+    expect(screen.getByText(
+      'Finding hidden passages and preparing them for prediction.',
+    )).toBeInTheDocument()
+    expect(screen.queryByRole('heading', {
+      name: 'No redactions detected',
+    })).not.toBeInTheDocument()
+  })
+
   it('automatically prepares visible-only context for every detected passage', async () => {
     vi.useRealTimers()
     const prepareDocumentContexts = vi.fn().mockResolvedValue(preparedDocumentContexts)

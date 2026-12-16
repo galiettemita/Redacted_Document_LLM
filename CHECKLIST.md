@@ -148,6 +148,7 @@
     - [x] Coordinate upload/unlink decisions across API processes with a PostgreSQL advisory lock.
     - [x] Make user deletion idempotent and redact PDF text, prompt/evidence fields, authorization values, and provider-style secrets from normal logs.
     - [x] Recheck the official History Lab source and local storage without substituting capped hosted search for Andrew's four-list retrieval.
+    - [x] Keep the predictions panel in its preparation state when detected passages exist but document-wide contexts are still pending; reserve **No redactions detected** for a genuinely empty detection result and cover the transition with a regression test.
     - [ ] Run the first full retrieval/model browser trace after a complete export path, model access, and explicit paid-call approval are available; report storage but continue until an actual write fails.
   - [x] Task 13B: Restore a permanent, non-destructive fictional demonstration.
     - [x] Restore the fictional PDF and progressive simulated predictions in a dedicated demo-only workspace.
