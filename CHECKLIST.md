@@ -33,6 +33,7 @@
 - [x] Complete a diagnostic-only second prediction UI/processor audit and record twelve additional reproducible defects as strict expected-failure tests without changing production behavior.
   - [x] Resolve every recorded UI and processor failure in the authorized implementation pass, converting each case to an ordinary regression test and covering stream ownership, transport retries, provenance, safe passage-scoped failures, and accessibility state.
 - [x] Create and live-verify a two-page fictional redacted PDF fixture with six detected, query-ready passages for the hardened site, without making a paid model call.
+- [x] Raise the local provider-spend safety ceiling from $40 to $60 and verify the recreated backend and worker load the new cap with healthy prediction readiness.
 
 ## Real retrieval-assisted backend
 
