@@ -162,26 +162,18 @@ def create_analysis_router(
                         for passage in passages
                         if passage.id not in matching_passage_ids
                     ]
-                    if incomplete_passage_ids:
-                        staged_run = (
-                            expected_basis
-                            == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
-                        )
+                    staged_run = (
+                        expected_basis
+                        == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
+                    )
+                    if incomplete_passage_ids and not staged_run:
                         raise HTTPException(
                             status_code=status.HTTP_409_CONFLICT,
                             detail={
-                                "code": (
-                                    "staged_document_context_incomplete"
-                                    if staged_run
-                                    else "full_document_context_incomplete"
-                                ),
+                                "code": "full_document_context_incomplete",
                                 "message": (
                                     "Every passage needs a visible context query before "
-                                    + (
-                                        "staged prediction"
-                                        if staged_run
-                                        else "full-document prediction"
-                                    )
+                                    "full-document prediction"
                                 ),
                                 "passage_ids": [
                                     str(passage_id)
@@ -323,6 +315,13 @@ def create_analysis_router(
                         continue
                     prediction_basis, decision_blockers = decisions[passage.id]
                     blockers = list(decision_blockers)
+                    if (
+                        expected_basis
+                        == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
+                        and prediction_basis != expected_basis
+                    ):
+                        deferred.append(passage.id)
+                        continue
                     passage_key = _document_passage_key(
                         idempotency_key,
                         passage.id,

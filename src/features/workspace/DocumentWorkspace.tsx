@@ -736,10 +736,19 @@ export function DocumentWorkspace({
   const selectedHasPrediction = selectedPassage
     ? predictions.some((prediction) => prediction.passageId === selectedPassage.id)
     : false
+  const contextQueryReadyPassageCount = passages.filter((passage) => (
+    contextSummaries[passage.id]?.context_query_status === 'ready'
+  )).length
+  const everyContextQueryReady = passages.length > 0
+    && contextQueryReadyPassageCount === passages.length
   const stagedDocumentPredictionReady = documentPredictionBasis
     === 'best_available_foiarchive_bm25_v1'
+    && contextQueryReadyPassageCount > 0
   const stagedPredictionTarget = stagedDocumentPredictionReady && stagedDocumentPolicy
-    ? stagedDocumentTarget(passages.length, stagedDocumentPolicy)
+    ? Math.min(
+        stagedDocumentTarget(passages.length, stagedDocumentPolicy),
+        contextQueryReadyPassageCount,
+      )
     : 0
   const stagedPredictionCount = new Set(
     predictions
@@ -764,6 +773,7 @@ export function DocumentWorkspace({
     ),
   )
   const fullDocumentPredictionReady = fullDocumentPredictionBasis !== null
+    && everyContextQueryReady
   const documentPredictionReady = fullDocumentPredictionReady
     || stagedDocumentPredictionReady
 
@@ -965,14 +975,18 @@ export function DocumentWorkspace({
                   analysisScheduleStatus,
                   passages.length,
                 )}</h3>
-                <p>{predictionStatusMessage(
-                  backendDocument,
-                  passageSaveStatus,
-                  contextStatus,
-                  detectionStatus,
-                  analysisScheduleStatus,
-                  passages.length,
-                )}</p>
+                <p>{contextStatus === 'ready'
+                  && documentPredictionBasis !== null
+                  && contextQueryReadyPassageCount < passages.length
+                  ? `${contextQueryReadyPassageCount} of ${passages.length} hidden passages ${contextQueryReadyPassageCount === 1 ? 'is' : 'are'} ready for archive-assisted prediction.`
+                  : predictionStatusMessage(
+                      backendDocument,
+                      passageSaveStatus,
+                      contextStatus,
+                      detectionStatus,
+                      analysisScheduleStatus,
+                      passages.length,
+                    )}</p>
                 {contextStatus === 'failed'
                 && document.backendDocumentId
                 && passages.length > 0 ? (

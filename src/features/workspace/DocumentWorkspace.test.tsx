@@ -701,6 +701,70 @@ describe('DocumentWorkspace', () => {
     expect(getReadiness).toHaveBeenCalledWith(expect.any(AbortSignal))
   })
 
+  it('predicts staged passages that have a visible query and defers the rest', async () => {
+    vi.useRealTimers()
+    const unavailableContext: VisibleContextSummary = {
+      ...preparedContext,
+      passage_id: detectedSecondPassage.id,
+      context_query_status: 'unavailable',
+      context_query_term_count: 0,
+      context_query_sha256: null,
+      context_query_version: null,
+      context_stopwords_version: null,
+    }
+    const acceptedJob = stagedAnalysisJob(savedPassage)
+    const stream = vi.fn<PredictionService['stream']>(async (
+      _document,
+      _signal,
+      onPrediction,
+    ) => {
+      onPrediction({
+        passageId: savedPassage.id,
+        page: 1,
+        model: 'GPT-6 Astra',
+        text: 'Eligible staged prediction.',
+        provenance: 'model',
+        predictionBasis: 'best_available_foiarchive_bm25_v1',
+      })
+    })
+    const api = apiWithCreate(undefined, {
+      getReadiness: vi.fn().mockResolvedValue(stagedReadiness),
+      detectDocumentPassages: vi.fn().mockResolvedValue(detectedPassages),
+      prepareDocumentContexts: vi.fn().mockResolvedValue({
+        ...preparedDocumentContexts,
+        contexts: [preparedContext, unavailableContext],
+      }),
+      scheduleDocumentAnalysis: vi.fn().mockResolvedValue({
+        document_id: uploadedDocument.backendDocumentId!,
+        accepted_jobs: [acceptedJob],
+        deferred_passage_ids: [detectedSecondPassage.id],
+        blockers: [],
+      }),
+    })
+
+    render(
+      <DocumentWorkspace
+        document={uploadedDocument}
+        backendDocument={readyBackendDocument}
+        backendApi={api}
+        predictionService={{ stream }}
+        onReplace={vi.fn()}
+      />,
+    )
+
+    expect(await screen.findByText(
+      '1 of 2 hidden passages is ready for archive-assisted prediction.',
+    )).toBeInTheDocument()
+    const button = screen.getByRole('button', { name: 'Predict available passages' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+
+    expect(await screen.findByText('Eligible staged prediction.')).toBeInTheDocument()
+    expect(screen.queryByText(
+      'Every passage needs a visible context query before staged prediction',
+    )).not.toBeInTheDocument()
+  })
+
   it('schedules and streams every accepted staged passage in one action', async () => {
     vi.useRealTimers()
     const stagedAllReadiness: BackendReadiness = {

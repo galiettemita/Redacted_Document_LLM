@@ -362,7 +362,7 @@ def test_deleted_staged_completion_does_not_consume_a_live_passage_quota(
     assert scheduled["id"] != original["id"]
 
 
-def test_expected_staged_basis_is_atomic_when_any_context_query_is_unavailable(
+def test_expected_staged_basis_defers_contexts_without_a_visible_query(
     tmp_path: Path,
     monkeypatch,
 ) -> None:
@@ -392,17 +392,17 @@ def test_expected_staged_basis_is_atomic_when_any_context_query_is_unavailable(
 
     response = _schedule_staged_document(app, document.id, "staged-no-mixed-basis")
 
-    assert response.status_code == 409
-    assert response.json()["detail"] == {
-        "code": "staged_document_context_incomplete",
-        "message": (
-            "Every passage needs a visible context query before staged prediction"
-        ),
-        "passage_ids": [str(second.id)],
+    assert response.status_code == 202
+    result = response.json()
+    assert [job["passage_id"] for job in result["accepted_jobs"]] == [str(first.id)]
+    assert {job["prediction_basis"] for job in result["accepted_jobs"]} == {
+        PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
     }
-    assert dispatcher.job_ids == []
+    assert result["deferred_passage_ids"] == [str(second.id)]
+    assert result["blockers"] == []
+    assert dispatcher.job_ids == [UUID(result["accepted_jobs"][0]["id"])]
     with app.state.database.session_factory() as session:
-        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 0
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 1
         assert PassageRepository(session).get_live(first.id) is not None
 
 
