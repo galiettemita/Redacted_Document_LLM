@@ -4,6 +4,8 @@ import hashlib
 from datetime import UTC, datetime
 from decimal import ROUND_CEILING, Decimal
 
+from sqlalchemy.dialects.postgresql import insert
+
 from redacted_backend.db.base import Database
 from redacted_backend.db.models import StagedSpendClaim, StagedSpendLedger
 
@@ -45,14 +47,25 @@ class ProviderSpendBudget:
                 with_for_update=True,
             )
             if ledger is None:
-                ledger = StagedSpendLedger(
+                initial = dict(
                     prediction_basis=_PROVIDER_LEDGER_KEY,
                     committed_microusd=0,
                     actual_microusd=0,
                     updated_at=now,
                 )
-                session.add(ledger)
-                session.flush()
+                if self.database.engine.dialect.name == "postgresql":
+                    session.execute(
+                        insert(StagedSpendLedger)
+                        .values(**initial)
+                        .on_conflict_do_nothing(index_elements=[StagedSpendLedger.prediction_basis])
+                    )
+                    ledger = session.get_one(
+                        StagedSpendLedger, _PROVIDER_LEDGER_KEY, with_for_update=True
+                    )
+                else:
+                    ledger = StagedSpendLedger(**initial)
+                    session.add(ledger)
+                    session.flush()
             existing = session.get(
                 StagedSpendClaim,
                 claim_id,

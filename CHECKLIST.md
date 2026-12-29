@@ -37,6 +37,7 @@
 - [x] Verify the local backend and worker load the configured model credential after restart and confirm prediction readiness through the hardened site.
 - [x] Accept visible dates outside the first-page header and year-only evidence, and read dates from scans with a sparse filing-stamp text layer.
 - [x] Verify context preparation on all three supplied redacted PDFs and render a real archive-assisted prediction for a short Pair 4 passage in the hardened site.
+- [x] Run four prediction jobs concurrently in the hardened site, protect the resumable result feed and first spend reservations from concurrent commits, and verify four overlapping fake-provider jobs plus recovery of existing live predictions.
 
 ## Real retrieval-assisted backend
 

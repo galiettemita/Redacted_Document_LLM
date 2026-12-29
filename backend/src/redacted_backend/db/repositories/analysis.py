@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from redacted_backend.db.models import (
     AnalysisEvent,
     AnalysisJob,
+    Document,
     Passage,
     VisibleExampleArtifact,
 )
@@ -45,6 +46,7 @@ class AnalysisJobRepository:
         blockers: list[AnalysisBlocker],
         prediction_basis: PredictionBasis,
     ) -> AnalysisJobRecord:
+        self._lock_event_document(document_id)
         request_hash = _request_hash(passage_id, passage_revision)
         existing = self._session.scalar(
             select(AnalysisJob).where(
@@ -356,7 +358,7 @@ class AnalysisJobRepository:
         return True
 
     def start(self, job_id: UUID | str) -> AnalysisJobRecord | None:
-        model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)
+        model = self._job_for_event_update(job_id)
         if model is None:
             return None
         if model.status == AnalysisStatus.QUEUED.value:
@@ -449,7 +451,7 @@ class AnalysisJobRepository:
         code: str,
         detail: str,
     ) -> AnalysisJobRecord | None:
-        model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)
+        model = self._job_for_event_update(job_id)
         if model is None:
             return None
         if model.status in {
@@ -473,7 +475,7 @@ class AnalysisJobRepository:
         code: str,
         detail: str,
     ) -> AnalysisJobRecord | None:
-        model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)
+        model = self._job_for_event_update(job_id)
         if model is None:
             return None
         if model.status in {
@@ -559,6 +561,13 @@ class AnalysisJobRepository:
         *,
         reason: str,
     ) -> None:
+        if self._session.get_bind().dialect.name == "postgresql":
+            document_id = self._session.scalar(
+                select(Passage.document_id).where(Passage.id == str(passage_id))
+            )
+            if document_id is None:
+                return
+            self._lock_event_document(document_id)
         models = self._session.scalars(
             select(AnalysisJob).where(
                 AnalysisJob.passage_id == str(passage_id),
@@ -568,7 +577,7 @@ class AnalysisJobRepository:
                         AnalysisStatus.RUNNING.value,
                     )
                 ),
-            )
+            ).with_for_update().execution_options(populate_existing=True)
         ).all()
         now = datetime.now(UTC)
         for model in models:
@@ -622,8 +631,30 @@ class AnalysisJobRepository:
         )
         self._session.flush()
 
+    def _lock_event_document(self, document_id: UUID | str) -> None:
+        if self._session.get_bind().dialect.name == "postgresql":
+            # Hold this lock until commit, before locking jobs or allocating SSE IDs.
+            # Events for the same document then become visible in cursor order.
+            self._session.scalar(
+                select(Document.id)
+                .where(Document.id == str(document_id))
+                .with_for_update(key_share=True)
+            )
+
+    def _job_for_event_update(self, job_id: UUID | str) -> AnalysisJob | None:
+        if self._session.get_bind().dialect.name == "postgresql":
+            document_id = self._session.scalar(
+                select(AnalysisJob.document_id).where(AnalysisJob.id == str(job_id))
+            )
+            if document_id is None:
+                return None
+            self._lock_event_document(document_id)
+        return self._session.get(
+            AnalysisJob, str(job_id), with_for_update=True, populate_existing=True
+        )
+
     def _required_for_update(self, job_id: UUID | str) -> AnalysisJob:
-        model = self._session.get(AnalysisJob, str(job_id), with_for_update=True)
+        model = self._job_for_event_update(job_id)
         if model is None:
             raise LookupError("analysis job not found")
         if model.status in {

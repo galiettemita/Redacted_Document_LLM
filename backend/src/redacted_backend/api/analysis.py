@@ -684,8 +684,9 @@ def _event_stream(
             if DocumentRepository(session).get_live(document_id) is None:
                 return
             repository = AnalysisJobRepository(session)
-            events = repository.events_after(document_id, cursor, job_ids)
+            # Once the run is terminal, the next read must include its committed events.
             terminal = repository.document_is_terminal(document_id, job_ids)
+            events = repository.events_after(document_id, cursor, job_ids)
         for event in events:
             cursor = event.id
             data = json.dumps(event.payload, sort_keys=True, separators=(",", ":"))

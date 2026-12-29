@@ -53,3 +53,18 @@ def test_opensearch_heap_override_preserves_the_production_default() -> None:
     ]
     assert default_options == "-Xms4g -Xmx4g"
     assert overridden_options == "-Xms2g -Xmx2g"
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker CLI not installed")
+@pytest.mark.parametrize(("override", "threads"), [(None, "4"), ("1", "1")])
+def test_analysis_worker_can_run_four_jobs_or_return_to_serial(override, threads) -> None:
+    environment = os.environ.copy()
+    environment.pop("REDACTED_ANALYSIS_WORKER_THREADS", None)
+    if override is not None:
+        environment["REDACTED_ANALYSIS_WORKER_THREADS"] = override
+
+    worker = _render_compose(environment)["services"]["worker"]
+
+    assert worker["command"] == [
+        "dramatiq", "redacted_backend.jobs.tasks", "--processes", "1", "--threads", threads
+    ]
