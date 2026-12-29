@@ -41,6 +41,14 @@ Then open `http://127.0.0.1:8000/v1/readiness`. The real worker starts and publi
 
 Compose starts one prediction worker process with four threads. Each free thread takes the next queued passage, and the browser receives completed results individually. Provider rate limits, the durable spending cap, and the per-document scheduling policy still apply. Set `REDACTED_ANALYSIS_WORKER_THREADS=1` in the local `.env` and recreate the worker to return to serial execution. For PostgreSQL concurrency regression tests, set `REDACTED_TEST_POSTGRES_URL` to a disposable test database.
 
+### Ground-truth comparison
+
+Click the **Ground Truth** heading on a saved prediction to attach the later release. The app attempts to match the saved passages in the background. Click the text in a **Ground Truth** cell, verify it against the reference PDF, and press **Enter** to confirm. Use **Shift+Enter** for a line break and **Escape** to cancel. A dash means the app has no candidate text for the cell. Use `[STILL REDACTED]` for withheld portions of a partial reference. The reference file is used by the local comparison endpoint and discarded after each search. Confirmed text is kept in the current browser workspace session.
+
+Drag the divider to give either column more room. Shared wording is light green, additional wording in the prediction is underlined in red, and omitted reference wording is light red. Highlights require confirmed reference text. A partial reference remains unmarked.
+
+Andrew's method evaluates hidden facts with judge agreement. The app adds a word-level visual comparison, local word-anchor alignment, and reference confirmation. The comparison leaves the saved output intact and the reference PDF stays out of the model prompt and retrieval corpus. For audits, the local `/v1/analysis/{job_id}/model-input` endpoint returns the reconstructed prompt only when it matches the saved hash.
+
 The production model-only path is implemented but disabled by default. It requires the database, live worker heartbeat, configured model key, master paid-call approval, and separate model-only approval; it does not require corpus manifests, OpenSearch, BM25, BGE, or FAISS. Do not enable these values until the exact one-passage request has been counted, its expected and maximum cost have been shown, and one live generation has been explicitly approved:
 
 ```dotenv

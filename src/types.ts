@@ -41,6 +41,7 @@ export type Prediction = PredictionBase & (
   | {
     provenance: 'model'
     predictionBasis: PredictionBasis
+    jobId?: string
   }
 )
 

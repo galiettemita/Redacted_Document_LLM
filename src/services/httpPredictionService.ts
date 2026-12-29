@@ -123,6 +123,7 @@ export function createHttpPredictionService(
                 text: payload.prediction.trim(),
                 provenance: 'model',
                 predictionBasis: payload.prediction_basis,
+                jobId: payload.job_id,
                 usage: {
                   inputTokens: payload.usage.input_tokens,
                   outputTokens: payload.usage.output_tokens,

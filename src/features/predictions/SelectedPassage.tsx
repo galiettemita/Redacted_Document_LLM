@@ -6,6 +6,7 @@ interface SelectedPassageProps {
   prediction: Prediction | null
   onDismiss: () => void
   missingPredictionMessage?: string
+  comparison?: React.ReactNode
 }
 
 export function SelectedPassage({
@@ -13,6 +14,7 @@ export function SelectedPassage({
   prediction,
   onDismiss,
   missingPredictionMessage = 'Prediction is still processing…',
+  comparison,
 }: SelectedPassageProps) {
   const provenanceLabel = prediction ? predictionProvenanceLabel(prediction) : null
   return (
@@ -31,7 +33,7 @@ export function SelectedPassage({
             <span className="prediction-label">{passage.label}</span>
             <span className="page-label">Page {passage.page}</span>
           </div>
-          {prediction ? (
+          {comparison ?? (prediction ? (
             <>
               <p className="prediction-text">{prediction.text}</p>
               {provenanceLabel ? (
@@ -40,7 +42,7 @@ export function SelectedPassage({
             </>
           ) : (
             <p className="selected-empty">{missingPredictionMessage}</p>
-          )}
+          ))}
         </div>
       ) : (
         <p className="selected-empty">Hover over or select a redacted passage to inspect its prediction.</p>

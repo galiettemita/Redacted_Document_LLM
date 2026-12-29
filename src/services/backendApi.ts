@@ -395,6 +395,21 @@ export function createBackendApi(fetchImplementation?: typeof fetch): BackendApi
   }
 }
 
+export interface ReferenceMatch {
+  status: 'candidate' | 'needs_review' | 'still_redacted'
+  page: number | null
+  text: string | null
+}
+
+export function matchPredictionReference(jobId: string, file: File, signal: AbortSignal) {
+  const body = new FormData()
+  body.append('file', file)
+  return requestJson<ReferenceMatch>(
+    globalThis.fetch, `/v1/analysis/${encodeURIComponent(jobId)}:match-reference`,
+    { method: 'POST', body, signal, cache: 'no-store' },
+  )
+}
+
 async function requestJson<T>(
   fetchImplementation: typeof fetch,
   input: string,

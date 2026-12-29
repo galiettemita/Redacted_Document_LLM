@@ -47,6 +47,7 @@ describe('createHttpPredictionService', () => {
       }),
     )
     expect(predictions).toEqual([{
+      jobId: 'job-1',
       passageId: 'passage-1',
       page: 2,
       model: 'GPT-6 Astra',

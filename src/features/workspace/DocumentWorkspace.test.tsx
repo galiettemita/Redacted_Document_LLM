@@ -1678,6 +1678,7 @@ describe('DocumentWorkspace', () => {
       />,
     )
     const button = await screen.findByRole('button', { name: 'Predict all passages' })
+    await waitFor(() => expect(button).toBeEnabled())
 
     fireEvent.click(button)
     fireEvent.click(button)

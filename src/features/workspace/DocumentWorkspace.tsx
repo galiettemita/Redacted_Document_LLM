@@ -932,6 +932,7 @@ export function DocumentWorkspace({
         </div>
         <div className="predictions-column" data-active={state.activeView === 'predictions'}>
           <PredictionSidebar
+            key={document.backendDocumentId}
             passages={passages}
             predictions={predictions}
             phase={phase}
@@ -946,6 +947,7 @@ export function DocumentWorkspace({
             activePassageId={activePassageId}
             onSelectPassage={handleSelectPassage}
             onDismissSelection={() => dispatch({ type: 'dismiss' })}
+            comparisonScope={document.backendDocumentId}
             missingPredictionMessage={passageSaveStatus === 'saving'
               ? 'Preparing this passage…'
               : detectionStatus === 'detecting'

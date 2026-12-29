@@ -694,6 +694,109 @@ input:focus-visible {
   line-height: 1.55;
 }
 
+.reference-columns {
+  display: grid;
+  grid-template-columns: minmax(0, calc(var(--comparison-left) - 6px)) 12px minmax(0, 1fr);
+  margin-top: 12px;
+}
+
+.selected-content .reference-columns {
+  min-height: 120px;
+}
+
+.reference-column {
+  min-width: 0;
+}
+
+.reference-column:first-child {
+  padding-right: 5px;
+}
+
+.reference-column:last-child {
+  padding-left: 5px;
+}
+
+.reference-column h3 {
+  margin: 0;
+  font-size: 0.76rem;
+  font-weight: 700;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.reference-heading,
+.reference-cell {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.reference-heading {
+  color: inherit;
+  font: inherit;
+}
+
+.reference-heading:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.reference-column .prediction-text {
+  margin: 8px 0 0;
+}
+
+.reference-cell[data-unconfirmed="true"] {
+  color: var(--muted);
+}
+
+.reference-editor {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.comparison-divider {
+  display: grid;
+  justify-items: center;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.comparison-divider::before {
+  width: 1px;
+  background: var(--line);
+  content: '';
+}
+
+.comparison-divider:hover::before,
+.comparison-divider:focus-visible::before {
+  width: 2px;
+  background: var(--blue);
+}
+
+.comparison-shared {
+  background: #e3f3e7;
+  color: inherit;
+}
+
+.comparison-missing {
+  background: #f9e7e7;
+  color: inherit;
+}
+
+.comparison-added {
+  text-decoration: underline;
+  text-decoration-color: #b65c60;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+}
+
 .prediction-list-heading {
   padding: 22px 24px 12px;
 }
@@ -744,6 +847,27 @@ input:focus-visible {
   border-color: #b7c9d6;
   box-shadow: 0 8px 24px rgba(42, 55, 65, 0.08);
   transform: translateY(-1px);
+}
+
+.comparison-card {
+  width: auto;
+  margin-inline: 8px;
+  cursor: auto;
+}
+
+.comparison-card:hover {
+  transform: none;
+}
+
+.comparison-card-open {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .prediction-label {

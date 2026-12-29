@@ -39,6 +39,7 @@
 - [x] Verify context preparation on all three supplied redacted PDFs and render a real archive-assisted prediction for a short Pair 4 passage in the hardened site.
 - [x] Run four prediction jobs concurrently in the hardened site, protect the resumable result feed and first spend reservations from concurrent commits, and verify four overlapping fake-provider jobs plus recovery of existing live predictions.
 - [x] Raise the local prediction spending ceiling to $80 and verify the existing upload can retry with four worker slots and its saved result intact.
+- [x] Compare saved predictions with confirmed reference text in a resizable two-column sidebar, with inline wording highlights and no evaluation score. Verify the live layout using Pair 2 and cover matching and resizing with regression tests.
 
 ## Real retrieval-assisted backend
 

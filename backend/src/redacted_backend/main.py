@@ -7,6 +7,7 @@ from redacted_backend.api.context import create_context_router
 from redacted_backend.api.documents import create_documents_router
 from redacted_backend.api.passages import create_passages_router
 from redacted_backend.api.readiness import create_readiness_router
+from redacted_backend.api.reference import create_reference_router
 from redacted_backend.config import Settings
 from redacted_backend.db.base import Database
 from redacted_backend.jobs.queue import AnalysisDispatcher, DramatiqAnalysisDispatcher
@@ -79,6 +80,7 @@ def create_app(
         create_analysis_router(resolved_settings, database, dispatcher),
         prefix="/v1",
     )
+    app.include_router(create_reference_router(resolved_settings, database), prefix="/v1")
     return app
 
 
