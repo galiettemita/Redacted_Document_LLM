@@ -232,12 +232,88 @@ def test_rejects_missing_or_locale_ambiguous_dates(tokens: list[str]) -> None:
     assert error.value.code == "visible_date_not_found"
 
 
-def test_rejects_a_date_that_appears_only_in_document_body_text() -> None:
+def test_accepts_an_isolated_date_below_the_first_page_header() -> None:
     words = [word("1945-05-08", x=0.08, y=0.24, block_id=3, line_id=1)]
 
+    evidence = detect_visible_document_date([page(*words)], [discovery(1)])
+
+    assert evidence.value == date(1945, 5, 8)
+    assert evidence.parser_version == "visible-date-v3"
+
+
+@pytest.mark.parametrize(("tokens", "precision", "month"), [
+    (["1961"], "year", 1),
+    (["Year:", "1961"], "year", 1),
+    (["October", "1961"], "month", 10),
+])
+def test_accepts_partial_dates_in_the_first_page_footer(
+    tokens: list[str], precision: str, month: int,
+) -> None:
+    words = [
+        word(token, x=0.65 + index * 0.12, y=0.91, block_id=1, line_id=1)
+        for index, token in enumerate(tokens)
+    ]
+
+    evidence = detect_visible_document_date([page(*words)], [discovery(1)])
+
+    assert evidence.value == date(1961, month, 1)
+    assert evidence.precision == precision
+    assert evidence.parser_version == "visible-date-v3"
+
+
+def test_prefers_a_header_date_over_a_date_on_another_page_or_in_the_footer() -> None:
+    header = word("1945-05-08", x=0.08, y=0.08, block_id=1, line_id=1)
+    footer = word("1952-07-02", x=0.08, y=0.9, block_id=2, line_id=1)
+    later = word("1955-04-06", x=0.08, y=0.08, page_number=2)
+
+    evidence = detect_visible_document_date(
+        [page(header, footer), page(later, page_number=2)],
+        [discovery(1), discovery(2)],
+    )
+
+    assert evidence.value == date(1945, 5, 8)
+    assert evidence.parser_version == "visible-date-v1"
+
+
+def test_uses_a_labeled_later_page_date_when_first_page_has_no_date() -> None:
+    date_label = word("Dated:", x=0.1, y=0.6, page_number=2)
+    date_text = word("1945-05-08", x=0.2, y=0.6, page_number=2)
+
+    evidence = detect_visible_document_date(
+        [page(), page(date_label, date_text, page_number=2)],
+        [discovery(1), discovery(2)],
+    )
+
+    assert evidence.value == date(1945, 5, 8)
+    assert evidence.page_number == 2
+
+
+def test_rejects_conflicting_standalone_years_and_ignores_prose_years() -> None:
+    words = [
+        word("1945", x=0.1, y=0.4, block_id=1),
+        word("1950", x=0.1, y=0.5, block_id=2),
+        word("Reference", x=0.1, y=0.6, block_id=3),
+        word("1940", x=0.3, y=0.6, block_id=3),
+    ]
     with pytest.raises(VisibleDateDetectionError) as error:
         detect_visible_document_date([page(*words)], [discovery(1)])
+    assert error.value.code == "visible_date_ambiguous"
 
+    with pytest.raises(VisibleDateDetectionError) as error:
+        detect_visible_document_date([page(*words[2:])], [discovery(1)])
+    assert error.value.code == "visible_date_not_found"
+
+
+def test_rejects_a_masked_year_on_a_later_page() -> None:
+    year = word("1945", x=0.20, y=0.6, page_number=2)
+    label = word("Year:", x=0.10, y=0.6, page_number=2)
+    covered = mask("covered", x=0.19, y=0.59, width=0.10, height=0.05, page_number=2)
+
+    with pytest.raises(VisibleDateDetectionError) as error:
+        detect_visible_document_date(
+            [page(), page(label, year, page_number=2)],
+            [discovery(1), discovery(2, covered)],
+        )
     assert error.value.code == "visible_date_not_found"
 
 

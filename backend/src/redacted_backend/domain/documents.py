@@ -7,7 +7,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from redacted_backend.domain.visible_examples import PageWord
+from redacted_backend.domain.visible_examples import PageWord, VisibleDatePrecision
 
 
 class DocumentStatus(StrEnum):
@@ -24,7 +24,7 @@ class DateProvenance(StrEnum):
 
 
 class VisibleDateEvidence(BaseModel):
-    """Visible PDF text that established a date or conservative month boundary."""
+    """Visible PDF text that established a date or conservative date boundary."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -32,8 +32,8 @@ class VisibleDateEvidence(BaseModel):
     page_number: int = Field(ge=1)
     line_text: str = Field(min_length=1)
     words: list[PageWord] = Field(min_length=1)
-    precision: Literal["day", "month"] = "day"
-    parser_version: Literal["visible-date-v1", "visible-date-v2"] = (
+    precision: VisibleDatePrecision = "day"
+    parser_version: Literal["visible-date-v1", "visible-date-v2", "visible-date-v3"] = (
         "visible-date-v1"
     )
 

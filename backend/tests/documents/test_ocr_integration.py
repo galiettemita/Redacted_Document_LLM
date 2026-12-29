@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import shutil
+from io import BytesIO
 from pathlib import Path
 
 import pymupdf
 import pytest
+from PIL import Image
 
 from redacted_backend.documents.extract import OcrWord, extract_visible_words
 
@@ -32,6 +34,45 @@ def test_uses_injected_ocr_when_a_page_has_no_usable_text_layer(tmp_path: Path) 
 
     assert pages[0].extraction_source == "ocr"
     assert [word.text for word in pages[0].words] == ["VISIBLE"]
+
+
+@pytest.mark.parametrize(("full_page_scan", "ocr_succeeds"), [
+    (False, True),
+    (True, True),
+    (True, False),
+])
+def test_sparse_overlay_on_a_scan_uses_ocr_when_it_recovers_more_text(
+    tmp_path: Path, full_page_scan: bool, ocr_succeeds: bool,
+) -> None:
+    pdf_path = tmp_path / "sparse-overlay.pdf"
+    with pymupdf.open() as document:
+        pdf_page = document.new_page()
+        if full_page_scan:
+            raster = BytesIO()
+            Image.new("L", (50, 50), 255).save(raster, format="PNG")
+            pdf_page.insert_image(pdf_page.rect, stream=raster.getvalue(), keep_proportion=False)
+        pdf_page.insert_text((60, 50), "Filed case number 123")
+        document.save(pdf_path)
+
+    calls = []
+
+    def fake_ocr(image):
+        calls.append(image.size)
+        tokens = ["Visible", "memorandum", "dated", "August", "2,", "2017"]
+        return [
+            OcrWord(token, 100 + index * 75, 260, 50, 20, 0.99)
+            for index, token in enumerate(tokens)
+        ] if ocr_succeeds else []
+
+    result = extract_visible_words(pdf_path, _ocr_engine=fake_ocr)[0]
+
+    assert bool(calls) is full_page_scan
+    if full_page_scan and ocr_succeeds:
+        assert result.extraction_source == "ocr"
+        assert result.words[-1].text == "2017"
+    else:
+        assert result.extraction_source == "embedded"
+        assert result.words[-1].text == "123"
 
 
 @pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract not installed")

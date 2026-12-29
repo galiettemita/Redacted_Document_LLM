@@ -25,6 +25,9 @@ class OcrWord:
 
 
 OcrEngine = Callable[[Image.Image], list[OcrWord]]
+_MIN_EMBEDDED_WORDS = 3
+_MIN_SCAN_TEXT_LAYER_WORDS = 20
+_MIN_SCAN_IMAGE_COVERAGE = 0.70
 
 
 def extract_visible_words(
@@ -38,7 +41,13 @@ def extract_visible_words(
         pages: list[PageWords] = []
         for page_index, pdf_page in enumerate(document):
             embedded = _embedded_words(pdf_page, page_index + 1)
-            if len(embedded) >= 3:
+            has_embedded_text = len(embedded) >= _MIN_EMBEDDED_WORDS
+            sparse_scan_layer = (
+                has_embedded_text
+                and len(embedded) < _MIN_SCAN_TEXT_LAYER_WORDS
+                and _has_page_scan(pdf_page)
+            )
+            if has_embedded_text and not sparse_scan_layer:
                 pages.append(
                     PageWords(
                         page_number=page_index + 1,
@@ -62,18 +71,28 @@ def extract_visible_words(
                 image_width=image.width,
                 image_height=image.height,
             )
+            use_embedded = sparse_scan_layer and len(ocr_words) <= len(embedded)
             pages.append(
                 PageWords(
                     page_number=page_index + 1,
                     width_points=pdf_page.rect.width,
                     height_points=pdf_page.rect.height,
-                    extraction_source="ocr",
-                    words=ocr_words,
+                    extraction_source="embedded" if use_embedded else "ocr",
+                    words=embedded if use_embedded else ocr_words,
                 )
             )
         return pages
     finally:
         document.close()
+
+
+def _has_page_scan(page: pymupdf.Page) -> bool:
+    page_rect = page.rect * page.derotation_matrix
+    return any(
+        (pymupdf.Rect(image["bbox"]) & page_rect).get_area()
+        >= page_rect.get_area() * _MIN_SCAN_IMAGE_COVERAGE
+        for image in page.get_image_info()
+    )
 
 
 def _embedded_words(page: pymupdf.Page, page_number: int) -> list[PageWord]:

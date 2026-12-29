@@ -10,6 +10,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from redacted_backend.domain.passages import PassageRect
 
 
+VisibleDatePrecision = Literal["day", "month", "year"]
+
+
 class WordSource(StrEnum):
     EMBEDDED = "embedded"
     OCR = "ocr"
@@ -80,7 +83,7 @@ class VisibleDocument(BaseModel):
 
     id: UUID
     visible_date: date | None
-    visible_date_precision: Literal["day", "month"] = "day"
+    visible_date_precision: VisibleDatePrecision = "day"
     pages: list[PageWords] = Field(min_length=1)
     mask_discoveries: list[MaskDiscovery] = Field(min_length=1)
 
@@ -116,7 +119,7 @@ class VisibleExample(BaseModel):
     passage_id: UUID
     document_id: UUID
     document_date: date
-    document_date_precision: Literal["day", "month"] = "day"
+    document_date_precision: VisibleDatePrecision = "day"
     before_target: str
     after_target: str
     context_window: str

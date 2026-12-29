@@ -35,6 +35,8 @@
 - [x] Create and live-verify a two-page fictional redacted PDF fixture with six detected, query-ready passages for the hardened site, without making a paid model call.
 - [x] Raise the local provider-spend safety ceiling from $40 to $60 and verify the recreated backend and worker load the new cap with healthy prediction readiness.
 - [x] Verify the local backend and worker load the configured model credential after restart and confirm prediction readiness through the hardened site.
+- [x] Accept visible dates outside the first-page header and year-only evidence, and read dates from scans with a sparse filing-stamp text layer.
+- [x] Verify context preparation on all three supplied redacted PDFs and render a real archive-assisted prediction for a short Pair 4 passage in the hardened site.
 
 ## Real retrieval-assisted backend
 

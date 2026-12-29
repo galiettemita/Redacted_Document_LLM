@@ -5,6 +5,8 @@ from datetime import date
 from pathlib import Path
 from uuid import UUID
 
+import pytest
+
 import redacted_backend.models.prompts as prompt_module
 from redacted_backend.domain.retrieval import (
     FourRankedLists,
@@ -69,12 +71,18 @@ def test_closed_book_prompt_matches_appendix_f_and_uses_only_visible_text() -> N
     assert prompt.sha256 == hashlib.sha256(prompt.text.encode()).hexdigest()
 
 
-def test_prompts_do_not_invent_a_day_for_month_precision() -> None:
+@pytest.mark.parametrize(("precision", "boundary", "visible", "invented"), [
+    ("month", date(2016, 10, 1), "October 2016", "October 1, 2016"),
+    ("year", date(2016, 1, 1), "2016", "January"),
+])
+def test_prompts_only_render_the_visible_date_precision(
+    precision: str, boundary: date, visible: str, invented: str,
+) -> None:
     example = VisibleExample.model_validate(
         _example().model_dump()
         | {
-            "document_date": date(2016, 10, 1),
-            "document_date_precision": "month",
+            "document_date": boundary,
+            "document_date_precision": precision,
         }
     )
 
@@ -83,8 +91,8 @@ def test_prompts_do_not_invent_a_day_for_month_precision() -> None:
     model_only = prompt_module.render_model_only_prediction_prompt(example)
 
     for prompt in (query, prediction, model_only):
-        assert "October 2016" in prompt.text
-        assert "October 1, 2016" not in prompt.text
+        assert visible in prompt.text
+        assert invented not in prompt.text
 
 
 def _example() -> VisibleExample:
