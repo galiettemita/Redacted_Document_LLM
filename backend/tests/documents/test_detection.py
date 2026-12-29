@@ -69,6 +69,41 @@ def test_readable_word_between_masks_keeps_passages_separate() -> None:
     assert len(result.passages) == 2
 
 
+def test_words_in_reading_order_separate_stacked_blanks() -> None:
+    pages = [_page(
+        1,
+        _word("to", 1, x=0.515, y=0.2, width=0.016),
+        _word("appointed", 1, x=0.27, y=0.25, width=0.061),
+    )]
+    discovery = _discovery(
+        1,
+        _mask("first", 1, x=0.34, y=0.2, width=0.16),
+        _mask("second", 1, x=0.34, y=0.25, width=0.16),
+    )
+
+    result = group_detected_passages(pages, [discovery])
+
+    assert [passage.source_mask_ids for passage in result.passages] == [["first"], ["second"]]
+
+
+def test_words_before_and_after_a_wrapped_blank_keep_it_together() -> None:
+    pages = [_page(
+        1,
+        _word("assigned", 1, x=0.26, y=0.2, width=0.065),
+        _word("today", 1, x=0.515, y=0.25, width=0.06),
+        _word("neighboring", 1, x=0.64, y=0.2, width=0.09),
+    )]
+    discovery = _discovery(
+        1,
+        _mask("first", 1, x=0.34, y=0.2, width=0.16),
+        _mask("second", 1, x=0.34, y=0.25, width=0.16),
+    )
+
+    result = group_detected_passages(pages, [discovery])
+
+    assert [passage.source_mask_ids for passage in result.passages] == [["first", "second"]]
+
+
 def test_line_wrapped_masks_in_different_columns_never_group() -> None:
     pages = [_page(1)]
     discoveries = [

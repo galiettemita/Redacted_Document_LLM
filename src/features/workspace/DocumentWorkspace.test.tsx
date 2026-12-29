@@ -753,7 +753,7 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText(
-      '1 of 2 hidden passages is ready for archive-assisted prediction.',
+      '1 of 2 hidden passages is ready to predict.',
     )).toBeInTheDocument()
     const button = screen.getByRole('button', { name: 'Predict available passages' })
     await waitFor(() => expect(button).toBeEnabled())

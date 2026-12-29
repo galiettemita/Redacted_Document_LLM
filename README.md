@@ -49,6 +49,10 @@ Drag the divider to give either column more room. Shared wording is light green,
 
 Andrew's method evaluates hidden facts with judge agreement. The app adds a word-level visual comparison, local word-anchor alignment, and reference confirmation. The comparison leaves the saved output intact and the reference PDF stays out of the model prompt and retrieval corpus. For audits, the local `/v1/analysis/{job_id}/model-input` endpoint returns the reconstructed prompt only when it matches the saved hash.
 
+A reference suggestion now requires both a matching page position and unique adjacent wording or a nearby field label. Short numeric text on scanned pages also requires agreement between the PDF text layer and a local OCR pass on that box. Conflicts go to manual review. The detector checks reading order before it groups stacked boxes into a passage, so readable text after the first box or before the second can keep the boxes separate.
+
+Andrew compares the two images directly in Appendix F and uses a separate image-based box check in Appendix B. This application uses text and geometry to check the location and a local cropped-image OCR check for numeric text. Those checks support the app's review flow. The paper experiment also requires its verified public archive, both lexical and dense retrieval, a closed-book control, and fact-based judge agreement. Check `paper_exact_v1` readiness before running an exact reproduction.
+
 The production model-only path is implemented but disabled by default. It requires the database, live worker heartbeat, configured model key, master paid-call approval, and separate model-only approval; it does not require corpus manifests, OpenSearch, BM25, BGE, or FAISS. Do not enable these values until the exact one-passage request has been counted, its expected and maximum cost have been shown, and one live generation has been explicitly approved:
 
 ```dotenv

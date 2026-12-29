@@ -40,6 +40,8 @@
 - [x] Run four prediction jobs concurrently in the hardened site, protect the resumable result feed and first spend reservations from concurrent commits, and verify four overlapping fake-provider jobs plus recovery of existing live predictions.
 - [x] Raise the local prediction spending ceiling to $80 and verify the existing upload can retry with four worker slots and its saved result intact.
 - [x] Compare saved predictions with confirmed reference text in a resizable two-column sidebar, with inline wording highlights and no evaluation score. Verify the live layout using Pair 2 and cover matching and resizing with regression tests.
+- [x] Check nearby wording before offering a reference match, send scan and text-layer conflicts to review, and preserve separate blanks with intervening readable words. Verify saved historical results, the real docket comparison, and detection on the stacked-box fixture.
+- [x] Use plain prediction copy for retrieval-assisted outputs while preserving the recorded method in backend results.
 
 ## Real retrieval-assisted backend
 

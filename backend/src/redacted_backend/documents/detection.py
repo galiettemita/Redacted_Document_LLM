@@ -263,9 +263,29 @@ def _readable_word_between(
             <= center_x
             <= max(first.x + first.width, second.x + second.width) + word.width
         )
-        if horizontally_between or vertically_between:
+        if horizontally_between or vertically_between or (
+            top.y + top.height <= bottom.y
+            and _between_wrapped_lines(word, top, bottom, center_y)
+        ):
             return True
     return False
+
+
+def _between_wrapped_lines(
+    word: PageWord, top: PassageRect, bottom: PassageRect, center_y: float,
+) -> bool:
+    # A word immediately after the upper box or before the lower box separates
+    # them in reading order, even if it falls outside the vertical gap.
+    nearby = min(0.035, 1.5 * word.height)
+    after_top = (
+        top.y <= center_y <= top.y + top.height
+        and 0 <= word.x - (top.x + top.width) <= nearby
+    )
+    before_bottom = (
+        bottom.y <= center_y <= bottom.y + bottom.height
+        and 0 <= bottom.x - (word.x + word.width) <= nearby
+    )
+    return any(char.isalnum() for char in word.text) and (after_top or before_bottom)
 
 
 def _column_starts(passages: list[DetectedPassage]) -> list[float]:

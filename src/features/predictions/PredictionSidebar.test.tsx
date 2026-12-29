@@ -301,14 +301,11 @@ describe('PredictionSidebar', () => {
     expect(container).not.toHaveTextContent(/BM25|dense|staged|Andrew|method|archive-assisted/i)
   })
 
-  it.each<[PredictionBasis, string]>([
-    [
-      'best_available_foiarchive_v1',
-      'Archive-assisted prediction — available FOIArchive snapshot used',
-    ],
-    ['paper_exact_v1', 'Paper-method prediction'],
-  ])('labels %s output with its exact evidence basis', (predictionBasis, label) => {
-    render(
+  it.each<PredictionBasis>([
+    'best_available_foiarchive_v1',
+    'paper_exact_v1',
+  ])('shows %s results without research method labels', (predictionBasis) => {
+    const { container } = render(
       <PredictionSidebar
         passages={TEST_PASSAGES}
         predictions={[{
@@ -327,6 +324,8 @@ describe('PredictionSidebar', () => {
       />,
     )
 
-    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.getByText(TEST_PREDICTIONS[0].text)).toBeInTheDocument()
+    expect(container.querySelectorAll('.prediction-provenance')).toHaveLength(0)
+    expect(container).not.toHaveTextContent(/RAG|archive-assisted|paper-method/i)
   })
 })

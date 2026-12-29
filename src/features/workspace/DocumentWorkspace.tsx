@@ -980,7 +980,7 @@ export function DocumentWorkspace({
                 <p>{contextStatus === 'ready'
                   && documentPredictionBasis !== null
                   && contextQueryReadyPassageCount < passages.length
-                  ? `${contextQueryReadyPassageCount} of ${passages.length} hidden passages ${contextQueryReadyPassageCount === 1 ? 'is' : 'are'} ready for archive-assisted prediction.`
+                  ? `${contextQueryReadyPassageCount} of ${passages.length} hidden passages ${contextQueryReadyPassageCount === 1 ? 'is' : 'are'} ready to predict.`
                   : predictionStatusMessage(
                       backendDocument,
                       passageSaveStatus,
