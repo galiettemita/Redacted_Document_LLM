@@ -43,6 +43,8 @@
 - [x] Check nearby wording before offering a reference match, send scan and text-layer conflicts to review, and preserve separate blanks with intervening readable words. Verify saved historical results, the real docket comparison, and detection on the stacked-box fixture.
 - [x] Use plain prediction copy for retrieval-assisted outputs while preserving the recorded method in backend results.
 - [x] Prepare a one-page, one-passage FISC test PDF and reference from the public releases linked in Slack. Verify live preparation, the reference answer, and budget headroom with retrieval replays that make no provider calls.
+- [x] Accept adjacent split day digits in a visible filing stamp and verify preparation of the unmodified, two-page December 5, 2019 FISC order linked in Slack.
+- [x] Raise the local cumulative prediction ceiling from $80 to $100 and verify the backend and worker load it while preserving saved results.
 
 ## Real retrieval-assisted backend
 

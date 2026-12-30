@@ -154,6 +154,8 @@ def _visible_matches(
             line_text,
             allow_year=not header_only and (page.page_number == 1 or labeled),
         )
+        if header_only and not parsed_dates:
+            parsed_dates = _parse_split_header_day(ordered)
         if not _ocr_line_is_reliable(ordered, parsed_dates):
             continue
         for parsed_date, precision in parsed_dates:
@@ -173,6 +175,23 @@ def _visible_matches(
             )
 
     return matches
+
+
+def _parse_split_header_day(words: list[PageWord]) -> list[ParsedDate]:
+    if len(words) != 4:
+        return []
+    month, tens, ones, year = words
+    if any(len(word.text) != 1 or not word.text.isdecimal() for word in (tens, ones)):
+        return []
+    # The text layer can split adjacent printed digits into two words.
+    gap = ones.x - (tens.x + tens.width)
+    digit_width = min(tens.width, ones.width)
+    if not -digit_width < gap <= digit_width / 2:
+        return []
+    return _parse_dates(
+        f"{month.text} {tens.text}{ones.text} {year.text}",
+        allow_year=False,
+    )
 
 
 def _choose_date(matches: list[VisibleDateEvidence]) -> VisibleDateEvidence:

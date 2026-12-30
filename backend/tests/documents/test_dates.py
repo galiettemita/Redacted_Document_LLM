@@ -64,6 +64,42 @@ def test_accepts_date_words_extracted_by_ocr() -> None:
     assert {item.source.value for item in evidence.words} == {"ocr"}
 
 
+@pytest.mark.parametrize(
+    ("tokens", "value"),
+    [
+        (("DEC", "0", "5", "2019"), date(2019, 12, 5)),
+        (("JUN", "2", "3", "2020"), date(2020, 6, 23)),
+    ],
+)
+def test_reads_split_day_digits_in_a_court_filing_stamp(
+    tokens: tuple[str, ...], value: date,
+) -> None:
+    words = [
+        word(token, x=x, width=width, y=0.09, block_id=1, line_id=1)
+        for token, x, width in zip(tokens, (0.77, 0.81, 0.825, 0.845), (0.032, 0.014, 0.014, 0.033))
+    ]
+
+    evidence = detect_visible_document_date([page(*words)], [discovery(1)])
+
+    assert evidence.value == value
+    assert evidence.line_text == " ".join(tokens)
+    assert tuple(item.text for item in evidence.words) == tokens
+
+
+def test_does_not_join_day_digits_from_separate_fields() -> None:
+    words = [
+        word(token, x=x, width=width, y=0.09, block_id=1, line_id=1)
+        for token, x, width in zip(
+            ("DEC", "0", "5", "2019"), (0.72, 0.76, 0.81, 0.845), (0.032, 0.014, 0.014, 0.033)
+        )
+    ]
+
+    with pytest.raises(VisibleDateDetectionError) as error:
+        detect_visible_document_date([page(*words)], [discovery(1)])
+
+    assert error.value.code == "visible_date_not_found"
+
+
 def test_accepts_a_slightly_lower_confidence_numeric_day_in_a_clear_ocr_date() -> None:
     tokens = [
         ("FEB", 0.96),
