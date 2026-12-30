@@ -30,6 +30,7 @@ class Settings(BaseSettings):
     best_available_latency_report_path: Path | None = None
     opensearch_url: str | None = None
     openai_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
     allow_paid_model_calls: bool = False
     allow_model_only_calls: bool = False
     allow_staged_bm25_calls: bool = False
@@ -66,7 +67,7 @@ class Settings(BaseSettings):
     )
     pdf_parser_timeout_seconds: float = Field(default=10.0, gt=0, le=10.0)
 
-    @field_validator("openai_api_key", mode="before")
+    @field_validator("openai_api_key", "anthropic_api_key", mode="before")
     @classmethod
     def empty_model_key_is_unconfigured(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():

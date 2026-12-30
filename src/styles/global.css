@@ -686,6 +686,58 @@ input:focus-visible {
   box-shadow: 0 8px 24px rgba(58, 103, 137, 0.16);
 }
 
+.passage-evaluation {
+  margin-top: 14px;
+}
+
+.evaluation-mode,
+.evaluation-stage,
+.evaluation-error,
+.evaluation-vote {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.evaluation-error {
+  color: #8b3434;
+}
+
+.evaluation-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 12px 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.evaluation-column {
+  min-width: 0;
+  padding-inline: 12px;
+}
+
+.evaluation-column + .evaluation-column {
+  border-left: 1px solid var(--line);
+}
+
+.evaluation-column h3 {
+  margin: 0;
+  font-size: 0.76rem;
+}
+
+.evaluation-vote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.evaluation-vote strong {
+  color: var(--ink);
+  text-transform: capitalize;
+}
+
 .selected-empty,
 .sidebar-state {
   margin: 14px 0 0;

@@ -410,6 +410,37 @@ export function matchPredictionReference(jobId: string, file: File, signal: Abor
   )
 }
 
+export interface PassageEvaluationResult {
+  id: string
+  status: 'queued' | 'running' | 'complete' | 'failed'
+  mode: 'provisional' | 'two-judge'
+  stage: string
+  closed_book: string | null
+  with_archive: string | null
+  votes: {
+    arm: 'closed-book' | 'archive-assisted'
+    model: string
+    label: 'same' | 'partial' | 'different'
+  }[]
+  outcome: string | null
+  error: string | null
+}
+
+export function requestPassageEvaluation(
+  jobId: string, runId: string, signal: AbortSignal, reference?: string,
+) {
+  const input = `/v1/analysis/${encodeURIComponent(jobId)}/evaluations/${encodeURIComponent(runId)}`
+  return requestJson<PassageEvaluationResult>(globalThis.fetch, input, reference === undefined
+    ? { signal, cache: 'no-store' }
+    : {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reference }),
+        signal,
+        cache: 'no-store',
+      })
+}
+
 async function requestJson<T>(
   fetchImplementation: typeof fetch,
   input: string,

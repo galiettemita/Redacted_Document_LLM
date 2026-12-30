@@ -49,6 +49,7 @@
 - [x] Make saved prediction text open the matching redaction from the list or selected passage. Verify current-page and cross-page jumps on desktop and mobile, plus independent comparison controls.
 - [x] Add an opt-in passage evaluation with the Appendix F closed-book prompt, independent GPT-6 Sol and Claude Opus 5.5 votes, and Andrew's separate set-aside and correctness rules.
 - [x] Add an OpenAI-only preview for inspecting both predictions with a provisional GPT-6 Sol vote per prediction.
+- [x] Add evaluation to the selected passage on the website after reference confirmation, with background processing and provisional or two-judge votes.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend

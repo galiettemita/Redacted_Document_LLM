@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from uuid import UUID
+
 import dramatiq
 from dramatiq.brokers.redis import RedisBroker
 from dramatiq.middleware import CurrentMessage
@@ -8,6 +10,7 @@ from redacted_backend.config import Settings
 from redacted_backend.db.base import Database
 from redacted_backend.db.repositories.analysis import AnalysisJobRepository
 from redacted_backend.domain.analysis import spend_cap_failure_detail
+from redacted_backend.jobs.evaluations import EvaluationStore, execute_evaluation
 from redacted_backend.jobs.execution import execute_analysis_job
 from redacted_backend.jobs.heartbeat import WorkerHeartbeatMiddleware
 from redacted_backend.jobs.runtime import build_analysis_orchestrator
@@ -25,6 +28,7 @@ _broker.add_middleware(CurrentMessage())
 _broker.add_middleware(WorkerHeartbeatMiddleware(_settings))
 dramatiq.set_broker(_broker)
 _database = Database.connect(_settings.database_url)
+_evaluation_store = EvaluationStore(_settings.redis_url)
 _runtime_provider = AnalysisRuntimeProvider(
     lambda basis: build_analysis_orchestrator(
         _settings,
@@ -46,6 +50,13 @@ def analyze_passage(job_id: str) -> None:
         _runtime_provider,
         last_attempt=_last_attempt(),
         fail=_fail,
+    )
+
+
+@dramatiq.actor(max_retries=0)
+def evaluate_passage(job_id: str, run_id: str) -> None:
+    execute_evaluation(
+        _settings, _database, _evaluation_store, UUID(job_id), UUID(run_id), _runtime_provider.get,
     )
 
 

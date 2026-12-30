@@ -2,6 +2,7 @@ import { Fragment, useEffect, useRef, useState } from 'react'
 import { matchPredictionReference } from '../../services/backendApi'
 import type { ReferenceMatch } from '../../services/backendApi'
 import type { Passage, Prediction, PredictionPhase } from '../../types'
+import { PassageEvaluation } from './PassageEvaluation'
 import { PredictionCard } from './PredictionCard'
 import { orderedPredictionsForPassages } from './predictionDisplay'
 import { predictionProvenanceLabel } from './predictionProvenance'
@@ -47,6 +48,7 @@ export function PredictionSidebar({
   const visiblePredictions = displayPredictions.filter(
     (prediction) => prediction.passageId !== activePassageId,
   )
+  const activeJob = savedJobId(activePrediction)
   const predictionModels = [...new Set(
     displayPredictions
       .filter((prediction) => prediction.provenance === 'model')
@@ -107,7 +109,7 @@ export function PredictionSidebar({
           onChange={(event) => {
             const file = event.currentTarget.files?.[0]
             if (!file) return
-            setReference({ file, firstJob: savedJobId(activePrediction) })
+            setReference({ file, firstJob: activeJob })
             setMatches({})
             setConfirmed({})
             setReferenceVersion((version) => version + 1)
@@ -122,6 +124,13 @@ export function PredictionSidebar({
           onDismiss={onDismissSelection}
           missingPredictionMessage={missingPredictionMessage}
           comparison={comparison(activePrediction)}
+          evaluation={comparisonScope && (
+            <PassageEvaluation
+              jobId={activePrediction?.predictionBasis === 'model_only_v1' ? undefined : activeJob}
+              reference={activeJob ? confirmed[activeJob] : undefined}
+              referenceVersion={referenceVersion}
+            />
+          )}
         />
 
         <div className="prediction-list-heading">

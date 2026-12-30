@@ -29,3 +29,14 @@ class DramatiqAnalysisDispatcher:
                 options={},
             )
         )
+
+    def dispatch_evaluation(self, job_id: UUID, run_id: UUID) -> None:
+        self._broker.enqueue(
+            Message(
+                queue_name="default",
+                actor_name="evaluate_passage",
+                args=(str(job_id), str(run_id)),
+                kwargs={},
+                options={},
+            )
+        )

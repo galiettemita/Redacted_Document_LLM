@@ -34,6 +34,7 @@ from redacted_backend.domain.analysis import PredictionBasis
 from redacted_backend.domain.documents import DocumentStatus
 from redacted_backend.domain.passages import PassageRecord
 from redacted_backend.domain.visible_examples import VisibleExample
+from redacted_backend.jobs.orchestrator import AnalysisOrchestrator
 from redacted_backend.jobs.runtime import build_analysis_orchestrator
 from redacted_backend.jobs.spend_budget import ProviderSpendBudget
 from redacted_backend.models.openai_gateway import (
@@ -108,6 +109,14 @@ def _judge_window(example: VisibleExample) -> str:
     return "\n\n".join(paragraphs[start:end])
 
 
+def validate_reference_answer(answer: str) -> str:
+    answer = answer.strip()
+    revealed = _STILL_REDACTED.sub(" ", answer)
+    if not any(char.isalnum() for char in revealed) or len(revealed.split()) > 90:
+        raise ValueError("Choose a passage with 1 to 90 revealed words")
+    return answer
+
+
 def _require_archive(settings: Settings, basis: PredictionBasis) -> None:
     if basis == PredictionBasis.MODEL_ONLY_V1:
         return
@@ -133,7 +142,7 @@ def _require_archive(settings: Settings, basis: PredictionBasis) -> None:
 def _judge_prediction(
     *, arm: str, around: str, answer: str, prediction: str,
     transport: OpenAIHttpTransport, opus: httpx.Client | None,
-    record: Record, require_current: Callable[[], None],
+    record: Record, require_current: Callable[[], None], progress: Callable[[str], None],
 ) -> tuple[JudgeLabel, ...]:
     prompt = render_prediction_judge_prompt(
         around=around, answer=answer, prediction=prediction,
@@ -143,14 +152,14 @@ def _judge_prediction(
     sol_label, sol_result = judge_with_sol(transport, prompt)
     record("judgment", {"arm": arm, "label": sol_label, **sol_result})
     if opus is None:
-        print(f"{arm} provisional vote — GPT-6 Sol {sol_label}", flush=True)
+        progress(f"{arm} provisional vote — GPT-6 Sol {sol_label}")
         return (sol_label,)
 
     require_current()
     record("judge_request", {"arm": arm, "model": OPUS_MODEL, "prompt_sha256": prompt.sha256})
     opus_label, opus_result = judge_with_opus(opus, prompt)
     record("judgment", {"arm": arm, "label": opus_label, **opus_result})
-    print(f"{arm} votes — GPT-6 Sol {sol_label}, Claude Opus 5.5 {opus_label}", flush=True)
+    progress(f"{arm} votes — GPT-6 Sol {sol_label}, Claude Opus 5.5 {opus_label}")
     return sol_label, opus_label
 
 
@@ -158,6 +167,8 @@ def _evaluate(
     *, settings: Settings, database: Database, basis: PredictionBasis,
     example: VisibleExample, passage: PassageRecord, artifact_id: str, around: str, answer: str,
     run_id: UUID, transport: OpenAIHttpTransport, opus: httpx.Client | None, record: Record,
+    progress: Callable[[str], None] = lambda _message: None,
+    get_runtime: Callable[[PredictionBasis], AnalysisOrchestrator] | None = None,
 ) -> str:
     def current() -> bool:
         return _still_current(database, passage, artifact_id)
@@ -178,10 +189,11 @@ def _evaluate(
         example, f"{run_id}:closed-book", before_generation=current,
     )
     record("closed_book_prediction", closed.model_dump(mode="json"))
-    print(f"Closed-book prediction\n{closed.prediction}", flush=True)
+    progress(f"Closed-book prediction\n{closed.prediction}")
     closed_votes = _judge_prediction(
         arm="closed-book", around=around, answer=answer, prediction=closed.prediction,
         transport=transport, opus=opus, record=record, require_current=require_current,
+        progress=progress,
     )
     require_current()
     if opus is not None and JudgeLabel.SAME in closed_votes:
@@ -192,7 +204,10 @@ def _evaluate(
             if opus is None else "closed_book_screen_passed"
         )
 
-    runtime = build_analysis_orchestrator(settings, basis, database=database)
+    runtime = (
+        get_runtime(basis) if get_runtime is not None
+        else build_analysis_orchestrator(settings, basis, database=database)
+    )
     if runtime.retrieval is None:
         raise ValueError("Archive retrieval unavailable")
     record("generation_request", {"arm": "archive-query", "model": scientific.model})
@@ -210,10 +225,11 @@ def _evaluate(
         prediction_basis=basis, before_generation=current,
     )
     record("archive_prediction", assisted.model_dump(mode="json"))
-    print(f"Archive-assisted prediction\n{assisted.prediction}", flush=True)
+    progress(f"Archive-assisted prediction\n{assisted.prediction}")
     archive_votes = _judge_prediction(
         arm="archive-assisted", around=around, answer=answer, prediction=assisted.prediction,
         transport=transport, opus=opus, record=record, require_current=require_current,
+        progress=progress,
     )
     require_current()
     if opus is None:
@@ -249,9 +265,7 @@ def main() -> int:
         answer = input("Paste only the verified text that fills this box, on one line. Leave blank to cancel.\n> ").strip()
         if not answer:
             return 0
-        revealed = _STILL_REDACTED.sub(" ", answer)
-        if not any(char.isalnum() for char in revealed) or len(revealed.split()) > 90:
-            raise ValueError("Choose a passage with 1 to 90 revealed words")
+        answer = validate_reference_answer(answer)
         if args.openai_only:
             print("OpenAI-only preview. GPT-6 Sol receives the nearby visible text, verified answer and prediction.")
         else:
@@ -307,6 +321,7 @@ def main() -> int:
                     passage=passage, artifact_id=artifact_id, around=around,
                     answer=answer, run_id=run_id,
                     transport=OpenAIHttpTransport("", client=openai), opus=opus, record=record,
+                    progress=lambda message: print(message, flush=True),
                 )
             except (Exception, KeyboardInterrupt):
                 record("incomplete", {})

@@ -1,3 +1,5 @@
+import hashlib
+from datetime import UTC, datetime
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -5,10 +7,12 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pytesseract import TesseractNotFoundError
+from redis import RedisError
 
 from redacted_backend.api.documents import _hash_stream, _pdf_limits
+from redacted_backend.api.readiness import resolve_worker_readiness
 from redacted_backend.config import Settings
 from redacted_backend.db.base import Database
 from redacted_backend.db.models import AnalysisJob
@@ -23,14 +27,23 @@ from redacted_backend.documents.reference_match import ReferenceMatch, match_ref
 from redacted_backend.documents.validation import PdfValidationError, validate_pdf
 from redacted_backend.domain.analysis import PredictionBasis
 from redacted_backend.domain.retrieval import Bm25RetrievalTrace, RetrievalTrace
+from redacted_backend.evaluation import validate_reference_answer
+from redacted_backend.jobs.evaluations import EvaluationRun, EvaluationStore, EvaluationView
+from redacted_backend.jobs.queue import DramatiqAnalysisDispatcher
 from redacted_backend.models.prompts import (
     render_model_only_prediction_prompt,
     render_prediction_prompt,
 )
 
 
+class EvaluationRequest(BaseModel):
+    reference: str = Field(min_length=1, max_length=4000)
+
+
 def create_reference_router(settings: Settings, database: Database | None) -> APIRouter:
     router = APIRouter()
+    evaluations = EvaluationStore(settings.redis_url) if settings.redis_url else None
+    evaluation_dispatcher = DramatiqAnalysisDispatcher(settings) if settings.redis_url else None
 
     @router.get("/analysis/{job_id}/model-input")
     def model_input(job_id: UUID, response: Response) -> dict[str, str]:
@@ -82,7 +95,76 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         _completed_example(database, job_id)
         return result
 
+    @router.put("/analysis/{job_id}/evaluations/{run_id}", response_model=EvaluationView)
+    def start_evaluation(
+        job_id: UUID, run_id: UUID, body: EvaluationRequest, response: Response,
+    ) -> EvaluationView:
+        response.headers["Cache-Control"] = "no-store"
+        if evaluations is None or evaluation_dispatcher is None:
+            raise HTTPException(503, detail="The evaluation service is unavailable")
+        if not settings.allow_paid_model_calls or not settings.openai_api_key:
+            raise HTTPException(409, detail="Model access is unavailable")
+        try:
+            answer = validate_reference_answer(body.reference)
+        except ValueError as error:
+            raise HTTPException(422, detail=str(error)) from error
+        job, document, passage, _ = _completed_example(database, job_id)
+        basis = PredictionBasis(job.prediction_basis)
+        if basis == PredictionBasis.MODEL_ONLY_V1:
+            raise HTTPException(409, detail="Choose a saved archive prediction to compare")
+        answer_hash = hashlib.sha256(answer.encode()).hexdigest()
+        try:
+            run = evaluations.get(job_id, run_id)
+            if run is None:
+                if not resolve_worker_readiness(settings).ready:
+                    raise HTTPException(503, detail="The evaluation worker is unavailable")
+                expires_at = document.expires_at
+                if expires_at.tzinfo is None:
+                    expires_at = expires_at.replace(tzinfo=UTC)
+                lifetime = int((expires_at - datetime.now(UTC)).total_seconds())
+                if lifetime <= 0:
+                    raise HTTPException(404, detail="This document has expired")
+                run = EvaluationRun(
+                    id=run_id,
+                    passage_id=passage.id,
+                    revision=passage.revision,
+                    mode="two-judge" if settings.anthropic_api_key else "provisional",
+                    basis=basis,
+                    answer=answer,
+                    answer_hash=answer_hash,
+                )
+                if not evaluations.create(job_id, run, lifetime):
+                    run = evaluations.get(job_id, run_id)
+            if run is None or run.answer_hash != answer_hash:
+                raise HTTPException(409, detail="The verified text changed. Start a new evaluation.")
+            if run.status == "queued":
+                evaluation_dispatcher.dispatch_evaluation(job_id, run_id)
+        except RedisError as error:
+            raise HTTPException(503, detail="Could not contact the evaluation service") from error
+        return _evaluation_view(run)
+
+    @router.get("/analysis/{job_id}/evaluations/{run_id}", response_model=EvaluationView)
+    def evaluation_status(job_id: UUID, run_id: UUID, response: Response) -> EvaluationView:
+        response.headers["Cache-Control"] = "no-store"
+        if evaluations is None or database is None:
+            raise HTTPException(503, detail="The evaluation service is unavailable")
+        try:
+            run = evaluations.get(job_id, run_id)
+        except RedisError as error:
+            raise HTTPException(503, detail="Could not contact the evaluation service") from error
+        if run is None:
+            raise HTTPException(404, detail="This evaluation is unavailable")
+        with database.session_factory() as session:
+            passage = PassageRepository(session).get_live(run.passage_id)
+            if passage is None or passage.revision != run.revision:
+                raise HTTPException(404, detail="The evaluated passage changed or expired")
+        return _evaluation_view(run)
+
     return router
+
+
+def _evaluation_view(run: EvaluationRun) -> EvaluationView:
+    return EvaluationView.model_validate(run.model_dump(include=set(EvaluationView.model_fields)))
 
 
 def _completed_example(database: Database | None, job_id: UUID):

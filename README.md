@@ -144,7 +144,11 @@ The audit verifies the locked 7,976,348,471-byte SHA-256 before streaming gzip r
 
 ### Evaluate one passage
 
-Upload the redacted PDF and wait for the site to prepare it. Open the later release in a PDF viewer. Use the visible words around the box to confirm which exact words fill it. Leave any unreleased portion marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words. The command uses the current prepared passage and a manually verified transcription from the later release.
+On the site, select a saved archive prediction. Click **Ground Truth** to attach the later release, then click the reference text, verify the words that fill the selected box, and press Enter. Click **Evaluate** to see **Closed Book** and **With Archive** with their votes. Leave any unreleased portions marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words.
+
+Without `REDACTED_ANTHROPIC_API_KEY` in the backend and worker environment, the site uses GPT-6 Sol and marks its votes **Provisional**. Configure that server-side key and recreate the backend and worker to enable the two-judge run. The website keeps judge results apart from the saved prediction and uses the same archive mode as the saved prediction. It stores evaluation progress until the upload expires.
+
+For a Terminal evaluation and a local report, upload the redacted PDF and wait for the site to prepare it. Open the later release in a PDF viewer and verify the exact words inside the selected box.
 
 From the checkout running the local site, open Terminal and run this command.
 
