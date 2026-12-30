@@ -54,6 +54,7 @@
 - [x] Offer optional ground truth before or after opening a redacted PDF. Verify prediction-only mode, resizable comparison, and evaluation visibility on desktop and mobile.
 - [x] Hide the remaining-predictions button when all prepared passages have predictions.
 - [x] Match uploaded ground truth once per document revision, using the visible page and box surroundings. Show extracted text, partial coverage, and review states before predictions finish. Verify the live 17-page comparison and OCR on a fully revealed scanned pair.
+- [x] Pilot GPT-6 Astra vision on the 17-page reference. Recover the docket and short numeric text, use both page crops to exclude a neighboring letter, and flag the ambiguous citation for review. Keep the experiment outside the website.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend
