@@ -725,7 +725,8 @@ input:focus-visible {
 }
 
 .reference-heading,
-.reference-cell {
+.reference-cell,
+.comparison-prediction-open {
   display: block;
   width: 100%;
   padding: 0;

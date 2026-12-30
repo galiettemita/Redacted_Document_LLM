@@ -40,6 +40,19 @@ function attach(name: string) {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('ground-truth comparison', () => {
+  it('opens the matching redaction when the prediction text in a saved row is clicked', () => {
+    const onSelectPassage = vi.fn()
+    render(<PredictionSidebar {...sidebar} onSelectPassage={onSelectPassage} />)
+    const row = within(screen.getByRole('article'))
+
+    fireEvent.click(row.getByRole('button', { name: 'Ground Truth' }))
+    fireEvent.keyDown(row.getByRole('separator'), { key: 'ArrowRight' })
+    expect(onSelectPassage).not.toHaveBeenCalled()
+
+    fireEvent.click(row.getByText('1801 and 1829'))
+    expect(onSelectPassage).toHaveBeenCalledExactlyOnceWith('passage-8')
+  })
+
   it('marks shared phrases, additions and omissions in place without changing either text', () => {
     render(<ComparisonResult prediction="1801 and 1829 PM 4:36" reference="1812 and 1829 today" />)
     const predictionCell = screen.getByRole('region', { name: 'Prediction' })

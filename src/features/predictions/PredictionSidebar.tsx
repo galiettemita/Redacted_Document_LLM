@@ -69,7 +69,7 @@ export function PredictionSidebar({
     return () => controller.abort()
   }, [nextJob, reference])
 
-  function comparison(prediction: Prediction | null) {
+  function comparison(prediction: Prediction | null, onOpenPrediction?: () => void) {
     const job = savedJobId(prediction)
     if (!comparisonScope || !prediction || !job) return undefined
     const match = matches[job]
@@ -83,6 +83,7 @@ export function PredictionSidebar({
         key={job + ':' + referenceVersion}
         prediction={prediction.text}
         predictionBasis={predictionProvenanceLabel(prediction)}
+        onOpenPrediction={onOpenPrediction}
         reference={confirmed[job]}
         candidate={match?.status === 'candidate' ? match.text ?? undefined : undefined}
         referenceStatus={referenceStatus}
@@ -155,7 +156,7 @@ export function PredictionSidebar({
                 key={prediction.passageId}
                 passage={passage}
                 prediction={prediction}
-                comparison={comparison(prediction)}
+                comparison={comparison(prediction, () => onSelectPassage(passage.id))}
                 onSelect={onSelectPassage}
               />
             ) : null

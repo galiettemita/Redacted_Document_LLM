@@ -99,6 +99,7 @@ interface ComparisonResultProps {
   predictionBasis?: string | null
   candidate?: string
   referenceStatus?: string
+  onOpenPrediction?: () => void
   onChooseFile?: () => void
   onVerify?: (text: string) => void
   split?: number
@@ -107,7 +108,7 @@ interface ComparisonResultProps {
 
 export function ComparisonResult({
   prediction, reference, predictionBasis, candidate, referenceStatus,
-  onChooseFile, onVerify, split = 50, onResize,
+  onOpenPrediction, onChooseFile, onVerify, split = 50, onResize,
 }: ComparisonResultProps) {
   const [draft, setDraft] = useState<string>()
   const pointer = useRef<{ id: number, offset: number } | null>(null)
@@ -145,14 +146,24 @@ export function ComparisonResult({
     requestAnimationFrame(() => referenceCell.current?.focus())
   }
 
+  const predictionText = markedText(runs?.prediction, prediction, 'comparison-added')
   const referenceText = reference ?? candidate ?? '—'
   return (
     <div className="reference-columns" ref={columns} style={{ '--comparison-left': `${split}%` } as CSSProperties}>
       <section aria-label="Prediction" className="reference-column">
         <h3>Prediction</h3>
-        <p className="prediction-text" title={predictionBasis ?? undefined}>
-          {markedText(runs?.prediction, prediction, 'comparison-added')}
-        </p>
+        {onOpenPrediction ? (
+          <button
+            type="button"
+            className="prediction-text comparison-prediction-open"
+            title={predictionBasis ?? 'Show redaction'}
+            onClick={onOpenPrediction}
+          >
+            {predictionText}
+          </button>
+        ) : (
+          <p className="prediction-text" title={predictionBasis ?? undefined}>{predictionText}</p>
+        )}
       </section>
       <div
         className="comparison-divider"

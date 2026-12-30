@@ -46,6 +46,7 @@
 - [x] Accept adjacent split day digits in a visible filing stamp and verify preparation of the unmodified, two-page December 5, 2019 FISC order linked in Slack.
 - [x] Raise the local cumulative prediction ceiling from $80 to $100 and verify the backend and worker load it while preserving saved results.
 - [x] Remove the default half-document rule, passage ceiling, and local spending ceiling. Verify uncapped scheduling with a fake provider, preserve spend records and saved results, and confirm the live site can request the remaining passages without making test charges.
+- [x] Make saved prediction text open the matching redaction. Verify the current-page and cross-page jumps on desktop and mobile, plus independent comparison controls.
 
 ## Real retrieval-assisted backend
 
