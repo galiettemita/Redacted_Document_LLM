@@ -42,6 +42,7 @@
 - [x] Compare saved predictions with confirmed reference text in a resizable two-column sidebar, with inline wording highlights and no evaluation score. Verify the live layout using Pair 2 and cover matching and resizing with regression tests.
 - [x] Check nearby wording before offering a reference match, send scan and text-layer conflicts to review, and preserve separate blanks with intervening readable words. Verify saved historical results, the real docket comparison, and detection on the stacked-box fixture.
 - [x] Use plain prediction copy for retrieval-assisted outputs while preserving the recorded method in backend results.
+- [x] Prepare a one-page, one-passage FISC test PDF and reference from the public releases linked in Slack. Verify live preparation, the reference answer, and budget headroom with retrieval replays that make no provider calls.
 
 ## Real retrieval-assisted backend
 
