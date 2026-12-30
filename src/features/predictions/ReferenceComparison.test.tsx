@@ -53,6 +53,16 @@ describe('ground-truth comparison', () => {
     expect(onSelectPassage).toHaveBeenCalledExactlyOnceWith('passage-8')
   })
 
+  it('opens the redaction from the already selected prediction', () => {
+    const onSelectPassage = vi.fn()
+    render(<PredictionSidebar {...sidebar} onSelectPassage={onSelectPassage} />)
+    const selected = within(screen.getByRole('region', { name: 'Selected passage' }))
+
+    fireEvent.click(selected.getByText('21 PM 4:36'))
+
+    expect(onSelectPassage).toHaveBeenCalledExactlyOnceWith('passage-7')
+  })
+
   it('marks shared phrases, additions and omissions in place without changing either text', () => {
     render(<ComparisonResult prediction="1801 and 1829 PM 4:36" reference="1812 and 1829 today" />)
     const predictionCell = screen.getByRole('region', { name: 'Prediction' })

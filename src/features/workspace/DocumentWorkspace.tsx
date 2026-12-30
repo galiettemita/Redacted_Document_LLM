@@ -70,6 +70,7 @@ export function DocumentWorkspace({
   predictionService,
 }: DocumentWorkspaceProps) {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState)
+  const [sidebarSelectionCount, setSidebarSelectionCount] = useState(0)
   const [passageSaveStatus, setPassageSaveStatus] = useState<PassageSaveStatus>('idle')
   const [passageError, setPassageError] = useState<string | null>(null)
   const [detectionStatus, setDetectionStatus] = useState<PassageDetectionStatus>('idle')
@@ -245,7 +246,7 @@ export function DocumentWorkspace({
     const target = passageTargets.current.get(state.pinnedId)
     target?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
     target?.focus({ preventScroll: true })
-  }, [state.page, state.pinnedId])
+  }, [state.page, state.pinnedId, sidebarSelectionCount])
 
   const passages = state.passages
   const predictions = orderedPredictionsForPassages(passages, modelStream.predictions)
@@ -731,6 +732,7 @@ export function DocumentWorkspace({
     const passage = passages.find((item) => item.id === passageId)
     if (!passage) return
     dispatch({ type: 'select-passage', passageId, page: passage.page })
+    setSidebarSelectionCount((count) => count + 1)
   }
 
   const selectedHasPrediction = selectedPassage
