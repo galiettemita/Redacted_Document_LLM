@@ -8,6 +8,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from getpass import getpass
 from pathlib import Path
@@ -131,9 +132,9 @@ def _require_archive(settings: Settings, basis: PredictionBasis) -> None:
 
 def _judge_prediction(
     *, arm: str, around: str, answer: str, prediction: str,
-    transport: OpenAIHttpTransport, opus: httpx.Client,
+    transport: OpenAIHttpTransport, opus: httpx.Client | None,
     record: Record, require_current: Callable[[], None],
-) -> tuple[JudgeLabel, JudgeLabel]:
+) -> tuple[JudgeLabel, ...]:
     prompt = render_prediction_judge_prompt(
         around=around, answer=answer, prediction=prediction,
     )
@@ -141,6 +142,9 @@ def _judge_prediction(
     record("judge_request", {"arm": arm, "model": SOL_MODEL, "prompt_sha256": prompt.sha256})
     sol_label, sol_result = judge_with_sol(transport, prompt)
     record("judgment", {"arm": arm, "label": sol_label, **sol_result})
+    if opus is None:
+        print(f"{arm} provisional vote — GPT-6 Sol {sol_label}", flush=True)
+        return (sol_label,)
 
     require_current()
     record("judge_request", {"arm": arm, "model": OPUS_MODEL, "prompt_sha256": prompt.sha256})
@@ -153,7 +157,7 @@ def _judge_prediction(
 def _evaluate(
     *, settings: Settings, database: Database, basis: PredictionBasis,
     example: VisibleExample, passage: PassageRecord, artifact_id: str, around: str, answer: str,
-    run_id: UUID, transport: OpenAIHttpTransport, opus: httpx.Client, record: Record,
+    run_id: UUID, transport: OpenAIHttpTransport, opus: httpx.Client | None, record: Record,
 ) -> str:
     def current() -> bool:
         return _still_current(database, passage, artifact_id)
@@ -180,10 +184,13 @@ def _evaluate(
         transport=transport, opus=opus, record=record, require_current=require_current,
     )
     require_current()
-    if JudgeLabel.SAME in closed_votes:
+    if opus is not None and JudgeLabel.SAME in closed_votes:
         return "set_aside_closed_book"
     if basis == PredictionBasis.MODEL_ONLY_V1:
-        return "closed_book_screen_passed"
+        return (
+            f"provisional_closed_book_{closed_votes[0]}"
+            if opus is None else "closed_book_screen_passed"
+        )
 
     runtime = build_analysis_orchestrator(settings, basis, database=database)
     if runtime.retrieval is None:
@@ -209,6 +216,8 @@ def _evaluate(
         transport=transport, opus=opus, record=record, require_current=require_current,
     )
     require_current()
+    if opus is None:
+        return f"provisional_archive_{archive_votes[0]}"
     return "correct" if all(vote == JudgeLabel.SAME for vote in archive_votes) else "not_correct"
 
 
@@ -217,6 +226,10 @@ def main() -> int:
     parser.add_argument("--document", required=True, help="Exact uploaded PDF filename or document ID")
     parser.add_argument("--passage", required=True, help='Passage label, for example "Passage 7"')
     parser.add_argument("--basis", choices=_BASIS, default="keyword")
+    parser.add_argument(
+        "--openai-only", action="store_true",
+        help="Preview with one OpenAI judge and provisional results",
+    )
     parser.add_argument("--reports", type=Path, default=Path("var/paper-evaluation"))
     args = parser.parse_args()
     try:
@@ -239,13 +252,23 @@ def main() -> int:
         revealed = _STILL_REDACTED.sub(" ", answer)
         if not any(char.isalnum() for char in revealed) or len(revealed.split()) > 90:
             raise ValueError("Choose a passage with 1 to 90 revealed words")
-        print("The judges receive the nearby visible text, verified answer and prediction. Judge calls bill both providers.")
+        if args.openai_only:
+            print("OpenAI-only preview. GPT-6 Sol receives the nearby visible text, verified answer and prediction.")
+        else:
+            print("The judges receive the nearby visible text, verified answer and prediction. Judge calls bill both providers.")
         print(f"Selected archive mode is {args.basis}.")
         if input("Type run to start the paid evaluation.\n> ").strip().lower() != "run":
             return 0
-        opus_key = os.environ.get("ANTHROPIC_API_KEY", "").strip() or getpass("Anthropic API key: ").strip()
-        if not opus_key:
-            raise ValueError("An Anthropic API key with Claude Opus 5.5 access is required")
+        opus_session = nullcontext()
+        if not args.openai_only:
+            opus_key = os.environ.get("ANTHROPIC_API_KEY", "").strip() or getpass("Anthropic API key: ").strip()
+            if not opus_key:
+                raise ValueError("An Anthropic API key with Claude Opus 5.5 access is required")
+            opus_session = httpx.Client(
+                base_url="https://api.anthropic.com",
+                headers={"x-api-key": opus_key, "anthropic-version": "2023-06-01"},
+                timeout=180.0,
+            )
 
         args.reports.mkdir(mode=0o700, parents=True, exist_ok=True)
         run_id = uuid4()
@@ -257,11 +280,7 @@ def main() -> int:
                 headers={"Authorization": f"Bearer {settings.openai_api_key.get_secret_value()}"},
                 timeout=180.0,
             ) as openai,
-            httpx.Client(
-                base_url="https://api.anthropic.com",
-                headers={"x-api-key": opus_key, "anthropic-version": "2023-06-01"},
-                timeout=180.0,
-            ) as opus,
+            opus_session as opus,
         ):
             def record(event: str, fields: dict[str, object]) -> None:
                 report.write(json.dumps({"event": event, **fields}, ensure_ascii=False) + "\n")
@@ -270,7 +289,9 @@ def main() -> int:
 
             print(f"Writing the report to {path.name}", flush=True)
             record("evaluation", {
-                "protocol": "tang-appendix-f-pass-at-1-v1",
+                "protocol": (
+                    "openai-only-preview-v1" if args.openai_only else "tang-appendix-f-pass-at-1-v1"
+                ),
                 "basis": basis,
                 "document_id": str(example.document_id),
                 "passage_id": str(example.passage_id),

@@ -48,6 +48,7 @@
 - [x] Remove the default half-document rule, passage ceiling, and local spending ceiling. Verify uncapped scheduling with a fake provider, preserve spend records and saved results, and confirm the live site can request the remaining passages without making test charges.
 - [x] Make saved prediction text open the matching redaction from the list or selected passage. Verify current-page and cross-page jumps on desktop and mobile, plus independent comparison controls.
 - [x] Add an opt-in passage evaluation with the Appendix F closed-book prompt, independent GPT-6 Sol and Claude Opus 5.5 votes, and Andrew's separate set-aside and correctness rules.
+- [x] Add an OpenAI-only preview for inspecting both predictions with a provisional GPT-6 Sol vote per prediction.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend
