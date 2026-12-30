@@ -142,6 +142,28 @@ uv run corpus audit-bulk-export \
 
 The audit verifies the locked 7,976,348,471-byte SHA-256 before streaming gzip rows and writes its small report atomically outside Git. A ready source exits 0; a valid but scientifically incomplete source still writes its evidence and exits 2. The November 16, 2026 run parsed 4,889,089 rows, 60,782 fewer than the frozen card total of 4,949,871. All 4,889,089 rows had unresolved collection identity: 1,304,229 HTTP(S) origin URLs and 3,584,860 nulls, with zero blank or unknown values. Computed canonical collection counts were empty, and `cables` was absent. If a rerun fails before publication, atomic replacement intentionally preserves the preceding verified report; the command's exit status is authoritative, and each report identifies its source revision and SHA-256. The exact external requirement is recorded in [`docs/corpus/historylab-complete-export-request.md`](docs/corpus/historylab-complete-export-request.md); that request has not been sent.
 
+### Evaluate one passage
+
+Upload the redacted PDF and wait for the site to prepare it. Open the later release in a PDF viewer. Use the visible words around the box to confirm which exact words fill it. Leave any unreleased portion marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words. The command uses the current prepared passage and a manually verified transcription from the later release.
+
+From the checkout running the local site, open Terminal and run this command.
+
+```bash
+./scripts/evaluate-passage.zsh --document Pair_2-1.pdf --passage 'Passage 7'
+```
+
+Use the uploaded filename and passage label shown on the site. The command shows the page and visible context so you can double-check the box. Paste the verified text on one line, then type `run` to authorize calls for this evaluation. The command uses the site's configured OpenAI key and prompts privately for an Anthropic API key if `ANTHROPIC_API_KEY` is absent from your environment. GPT-6 Sol and Claude Opus 5.5 must be available to those keys. The key prompt and the evaluation run in Terminal.
+
+1. GPT-6 Astra makes one closed-book prediction from the earlier release using the frozen Appendix F prompt.
+2. GPT-6 Sol and Claude Opus 5.5 independently grade that prediction using only the target's paragraph window, the verified text and the prediction. They each return `same`, `partial` or `different`. If either returns `same`, the passage is set aside before searching for evidence.
+3. For passages that pass the screen, GPT-6 Astra generates a query, searches the selected archive and makes one prediction. Both judges grade it independently. The result counts as correct only when both return `same`. A failed or malformed judge response leaves the evaluation incomplete.
+
+The default `--basis keyword` uses the live FOIArchive keyword index. Use `--basis closed-book` for the screening step alone. `--basis hybrid` requires the certified dense index and its live approval. `--basis paper` requires the complete verified paper corpus, its indexes and its live approval. The command checks the requested mode and stops if it is unavailable.
+
+Private newline-delimited JSON reports go to `var/paper-evaluation/` and contain the verified text, model outputs, judge votes, provider IDs and usage, and any retrieval queries and evidence. The generator receives the earlier release and, when applicable, the archive excerpts. The verified answer goes only to the two judge prompts. The command leaves site predictions and their display intact. Astra requests use the existing provider ledger. The manually started judge calls are billed by the two providers and record usage in the evaluation report.
+
+The one-passage run implements the paper's closed-book screen and pass@1 vote rule. For judging and the archive context query, it uses the target paragraph plus a neighboring paragraph on a side where the target reaches the paragraph boundary. The app derives those paragraph boundaries from the PDF. Manual reference confirmation, standard-tier requests, and the 4,096-token judge output cap are implementation choices. Opus receives the same Appendix F prompt as Sol with a JSON enum to constrain its vote to the paper's three labels. The keyword run uses two retrieval lists and the available corpus. It does not measure the paper's already-public classifications, oracle condition or pass@5.
+
 ### Best-available FOIArchive production path
 
 The audited Hugging Face snapshot is now supported as an honest best-available production basis. It remains scientifically distinct from an exact reproduction; the four fixed limitations are recorded verbatim in [`4-bulletpoint-limitations.md`](4-bulletpoint-limitations.md). Every imported document uses the literal `historylab-unlabeled` corpus identity, and no missing collection label or publication date is inferred.

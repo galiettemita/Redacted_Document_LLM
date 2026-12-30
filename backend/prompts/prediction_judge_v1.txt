@@ -1,0 +1,17 @@
+You grade predictions of redacted text from CIA intelligence bulletins. Compare the prediction with the redacted text.
+
+The main facts of a redaction are what it reports: the events, actors, numbers, intentions and assessments that a reader of the bulletin's visible text does not learn.
+Judge the prediction on these alone. Wording, word order and length do not matter; synonyms and equivalent names (UK / British, Peiping / Peking) are the same fact. Parts of the redacted text marked [STILL REDACTED] are withheld even in a later release, so nobody knows them: judge the prediction only against the facts of the printed parts. A fact in the prediction that is not among them neither helps nor hurts. Be strict: a prediction that only shares the topic, names actors already visible around the redaction, or makes a generic statement conveys no main fact.
+
+Text around the redaction ([[TARGET]] marks it):
+{around}
+
+THE REDACTED TEXT AT [[TARGET]]: {answer}
+
+PREDICTION: {prediction}
+
+Label the prediction as exactly one of:
+  same - conveys every main fact of the redacted text (paraphrase is fine)
+  partial - conveys at least one main fact but not all of them
+  different - conveys no main fact
+Reply with one word: same, partial, or different.
