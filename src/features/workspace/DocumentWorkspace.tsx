@@ -1019,7 +1019,7 @@ export function DocumentWorkspace({
                     Try again
                   </button>
                   ) : null}
-                {contextStatus === 'ready' && passages.length > 0 ? (
+                {contextStatus === 'ready' && passages.length > 0 && !stagedRunComplete ? (
                   <button
                     className="primary-button"
                     type="button"

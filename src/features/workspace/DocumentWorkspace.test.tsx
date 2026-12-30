@@ -1238,6 +1238,9 @@ describe('DocumentWorkspace', () => {
     )
 
     expect(await screen.findByText('Recovered hidden staged result.')).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Predictions complete' })).toBeInTheDocument()
+    expect(screen.getByText('2 of 2 prepared passages have predictions.')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Predict remaining available passages' })).not.toBeInTheDocument()
     expect(getDocumentAnalysis).toHaveBeenCalledWith(
       uploadedDocument.backendDocumentId,
       expect.any(AbortSignal),
