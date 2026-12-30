@@ -43,7 +43,7 @@ Compose starts one prediction worker process with four threads. Each free thread
 
 ### Ground-truth comparison
 
-Click the **Ground Truth** heading on a saved prediction to attach the later release. The app attempts to match the saved passages in the background. Click the text in a **Ground Truth** cell, verify it against the reference PDF, and press **Enter** to confirm. Use **Shift+Enter** for a line break and **Escape** to cancel. A dash means the app has no candidate text for the cell. Use `[STILL REDACTED]` for withheld portions of a partial reference. The reference file is used by the local comparison endpoint and discarded after each search. Confirmed text is kept in the current browser workspace session.
+Use **Upload Ground Truth** to attach the later release. The app aligns the two pages and reads the area under each marked passage. For unresolved boxes on matched pages, a paid-model-enabled backend sends cropped views of the original, the outlined reference, and the clean reference to GPT-6 Astra. These API calls use the configured OpenAI key and spending ledger. Successful model readings appear as **Astra transcription**. Check candidate text against the reference and press **Enter** to confirm before evaluation. Use **Shift+Enter** for a line break and **Escape** to cancel. The comparison endpoint discards its temporary reference file after matching. Confirmed text stays in the current browser workspace session.
 
 Drag the divider to give either column more room. Shared wording is light green, additional wording in the prediction is underlined in red, and omitted reference wording is light red. Highlights require confirmed reference text. A partial reference remains unmarked.
 

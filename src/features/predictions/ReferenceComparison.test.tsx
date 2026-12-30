@@ -147,6 +147,17 @@ describe('ground-truth comparison', () => {
     expect(await screen.findByRole('button', { name: 'Verify Ground Truth: Z 1' })).toBeInTheDocument()
   })
 
+  it('labels a model transcription and requires verification before evaluation', async () => {
+    vi.stubGlobal('fetch', async () => Response.json({
+      'passage-7': { status: 'model_candidate', page: 1, text: '742', revision: 1 },
+    }))
+    renderSidebar()
+    attach('archive-copy.pdf')
+    expect(await screen.findByText('Astra transcription')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Verify Ground Truth: 742' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Evaluate' })).not.toBeInTheDocument()
+  })
+
   it('reads a selected passage before predictions run', async () => {
     const match = vi.fn(async () => Response.json({
       'passage-7': { status: 'partial', page: 1, text: '21 [Still redacted]', revision: 1 },

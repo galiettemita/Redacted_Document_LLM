@@ -18,7 +18,7 @@ from redacted_backend.domain.visible_examples import PageWord
 
 
 class ReferenceMatch(BaseModel):
-    status: Literal["candidate", "needs_review", "still_redacted", "partial"]
+    status: Literal["model_candidate", "candidate", "needs_review", "still_redacted", "partial"]
     page: int | None = None
     text: str | None = None
 

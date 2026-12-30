@@ -100,6 +100,7 @@ export function PredictionSidebar({
     const referenceStatus = matches === undefined ? 'Matching…'
       : matches === null ? 'Unavailable'
       : match?.status === 'still_redacted' ? 'Still Redacted'
+      : match?.status === 'model_candidate' ? 'Astra transcription'
       : match?.status === 'partial' ? 'Partly Revealed'
       : !match || match.status === 'needs_review' ? 'Needs Review'
       : undefined

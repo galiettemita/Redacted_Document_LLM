@@ -1,7 +1,7 @@
 import hashlib
 from collections import defaultdict
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import copyfileobj
@@ -27,6 +27,8 @@ from redacted_backend.db.repositories.visible_examples import (
     VisibleExampleRepository,
     artifact_example,
 )
+from redacted_backend.jobs.spend_budget import ProviderSpendBudget
+from redacted_backend.models.openai_gateway import OpenAIHttpTransport
 from redacted_backend.documents.reference_document import ReferenceDocument
 from redacted_backend.documents.reference_match import ReferenceMatch, match_reference
 from redacted_backend.documents.validation import PdfValidationError, validate_pdf
@@ -114,8 +116,13 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         source_path = LocalDocumentStore(settings.document_storage_root).resolve(document.storage_key)
         matches = {}
         with _reference_pdf(file, settings, document.sha256) as path:
-            with pymupdf.open(source_path) as source, pymupdf.open(path) as reference:
-                matcher = ReferenceDocument(source, reference)
+            with pymupdf.open(source_path) as source, pymupdf.open(path) as reference, ExitStack() as resources:
+                client = (OpenAIHttpTransport(settings.openai_api_key.get_secret_value())
+                          if settings.allow_paid_model_calls and settings.openai_api_key else None)
+                if client is not None:
+                    resources.callback(client.close)
+                budget = ProviderSpendBudget(database, cap_usd=settings.effective_provider_spend_cap_usd)
+                matcher = ReferenceDocument(source, reference, overlay_client=client, budget=budget)
                 for page, targets in by_page.items():
                     results = matcher.match_page(page, [target.rects for target in targets])
                     for target, result in zip(targets, results, strict=True):

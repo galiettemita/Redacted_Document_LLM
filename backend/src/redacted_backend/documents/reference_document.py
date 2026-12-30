@@ -19,6 +19,7 @@ from redacted_backend.documents.reference_match import (
     _flanks,
     _overlap,
 )
+from redacted_backend.documents.reference_overlay import recover_overlays
 from redacted_backend.documents.reference_registration import Bounds, ReferenceRegistration
 from redacted_backend.domain.passages import PassageRect
 from redacted_backend.domain.visible_examples import PageWord
@@ -31,7 +32,9 @@ _MONTH_NAMES = {name.casefold() for name in [*month_abbr, *month_name] if name}
 class ReferenceDocument:
     """Read the visible answer from an independently aligned later release."""
 
-    def __init__(self, source: pymupdf.Document, reference: pymupdf.Document):
+    def __init__(self, source: pymupdf.Document, reference: pymupdf.Document, *, overlay_client=None, budget=None):
+        self.overlay_client = overlay_client
+        self.budget = budget
         self._source = source
         self._reference = reference
         self._registration = ReferenceRegistration(reference)
@@ -46,7 +49,10 @@ class ReferenceDocument:
             word for word in _embedded_words(source, page)
             if not any(_inside(word, _rect_bounds(rect)) for rect in redactions)
         ]
-        match = self._registration.identify(source, redactions, self._candidates(page, words))
+        candidates = self._candidates(page, words)
+        match = self._registration.identify(source, redactions, candidates)
+        if match is None:
+            match = self._fine_registration.identify(source, redactions, candidates)
         if match is None:
             return [ReferenceMatch(status="needs_review") for _ in targets]
 
@@ -81,7 +87,13 @@ class ReferenceDocument:
                 results.append(ReferenceMatch(status="needs_review", page=match.page))
                 continue
             results.append(_read_passage(ref_page, match.reference, ref_words, bounds, masks, scanned))
+        if self.overlay_client is not None:
+            recover_overlays(self.overlay_client, self.budget, source, ref_page, match, targets, results)
         return results
+
+    @cached_property
+    def _fine_registration(self):
+        return ReferenceRegistration(self._reference, fine=True)
 
     def _candidates(self, page: int, source_words: list[PageWord]) -> list[int]:
         pages = range(1, len(self._reference) + 1)

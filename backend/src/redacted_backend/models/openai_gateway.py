@@ -524,6 +524,9 @@ class OpenAIHttpTransport:
             headers={"Authorization": f"Bearer {api_key}"},
         )
 
+    def close(self) -> None:
+        self._client.close()
+
     def count_input_tokens(self, request: dict[str, object]) -> int:
         count_request = {
             key: value

@@ -31,6 +31,25 @@ class RegisteredPage:
         right, bottom = projected.max(axis=0)
         return float(left), float(top), float(right), float(bottom)
 
+    def has_distributed_body_evidence(self) -> bool:
+        # Similar headers on consecutive pages can support a false transform.
+        # Require corroborating visible ink in multiple parts of the page body.
+        h, w = self.original.shape
+        verified_rows = set()
+        verified_cols = set()
+        for row in range(4):
+            for col in range(3):
+                area = np.s_[int(h * (.16 + row * .17)):int(h * (.33 + row * .17)),
+                             int(w * (.10 + col * .26)):int(w * (.36 + col * .26))]
+                visible = self.visible[area]
+                original = self.original[area]
+                if np.count_nonzero((original < 155) & (visible > 0)) < 120:
+                    continue
+                if _same_ink(original, self._aligned[area], visible):
+                    verified_rows.add(row)
+                    verified_cols.add(col)
+        return len(verified_rows) >= 2 and len(verified_cols) >= 2
+
     def corroborates(self, rect: PassageRect) -> bool:
         return self.corroborates_edges(rect, rect)
 
@@ -77,9 +96,10 @@ class RegisteredPage:
 class ReferenceRegistration:
     """Locate the same scanned page with evidence outside the source redactions."""
 
-    def __init__(self, reference: pymupdf.Document):
+    def __init__(self, reference: pymupdf.Document, *, fine: bool = False):
+        self._fine = fine
         self.reference = reference
-        self._features = cv2.SIFT_create(nfeatures=1200)
+        self._features = cv2.SIFT_create(nfeatures=3200 if fine else 1200)
         self._matcher = cv2.BFMatcher(cv2.NORM_L2)
         self._reference_features = lru_cache(maxsize=24)(self._render_reference)
 
@@ -87,7 +107,7 @@ class ReferenceRegistration:
         self, original: pymupdf.Page, redactions: Sequence[PassageRect],
         candidates: Sequence[int],
     ) -> RegisteredPage | None:
-        earlier = _render(original)
+        earlier = _render(original, self._fine)
         height, width = earlier.shape
         visible = np.full_like(earlier, 255)
         for rect in redactions:
@@ -134,16 +154,19 @@ class ReferenceRegistration:
             return None
         if len(fits) > 1 and count - fits[1][0] < max(5, count * 0.20):
             return None
-        return RegisteredPage(page, transform, earlier, later, visible)
+        registered = RegisteredPage(page, transform, earlier, later, visible)
+        if self._fine and not registered.has_distributed_body_evidence():
+            return None
+        return registered
 
     def _render_reference(self, page_number: int):
-        gray = _render(self.reference[page_number - 1])
+        gray = _render(self.reference[page_number - 1], self._fine)
         points, descriptors = self._features.detectAndCompute(gray, None)
         return gray, points, descriptors
 
 
-def _render(page: pymupdf.Page) -> np.ndarray:
-    scale = min(105 / 72, 1800 / max(page.rect.width, page.rect.height))
+def _render(page: pymupdf.Page, fine: bool) -> np.ndarray:
+    scale = min((150 if fine else 105) / 72, (2300 if fine else 1800) / max(page.rect.width, page.rect.height))
     pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY)
     return np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(pixmap.height, pixmap.width)
 

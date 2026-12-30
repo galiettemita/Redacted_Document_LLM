@@ -396,7 +396,7 @@ export function createBackendApi(fetchImplementation?: typeof fetch): BackendApi
 }
 
 export interface ReferenceMatch {
-  status: 'candidate' | 'needs_review' | 'still_redacted' | 'partial'
+  status: 'model_candidate' | 'candidate' | 'needs_review' | 'still_redacted' | 'partial'
   page: number | null
   text: string | null
   revision: number
