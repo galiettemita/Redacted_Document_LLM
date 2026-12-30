@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { matchPredictionReference } from '../../services/backendApi'
 import type { ReferenceMatch } from '../../services/backendApi'
 import type { Passage, Prediction, PredictionPhase } from '../../types'
+import { GroundTruthUpload } from '../upload/GroundTruthUpload'
 import { PassageEvaluation } from './PassageEvaluation'
 import { PredictionCard } from './PredictionCard'
 import { orderedPredictionsForPassages } from './predictionDisplay'
@@ -20,6 +21,16 @@ interface PredictionSidebarProps {
   children?: React.ReactNode
   missingPredictionMessage?: string
   comparisonScope?: string
+  referenceFile?: File | null
+  onReferenceChange?: (file: File | null) => void
+}
+
+interface ReferenceState {
+  file: File | null
+  version: number
+  firstJob?: string
+  matches: Record<string, ReferenceMatch | null>
+  confirmed: Record<string, string>
 }
 
 export function PredictionSidebar({
@@ -33,13 +44,13 @@ export function PredictionSidebar({
   children,
   missingPredictionMessage,
   comparisonScope,
+  referenceFile = null,
+  onReferenceChange,
 }: PredictionSidebarProps) {
-  const input = useRef<HTMLInputElement>(null)
   const [split, setSplit] = useState(50)
-  const [reference, setReference] = useState<{ file: File, firstJob?: string }>()
-  const [matches, setMatches] = useState<Record<string, ReferenceMatch | null>>({})
-  const [confirmed, setConfirmed] = useState<Record<string, string>>({})
-  const [referenceVersion, setReferenceVersion] = useState(0)
+  const [reference, setReference] = useState<ReferenceState>({
+    file: referenceFile, version: 0, matches: {}, confirmed: {},
+  })
   const displayPredictions = orderedPredictionsForPassages(passages, predictions)
   const activePassage = passages.find((passage) => passage.id === activePassageId) ?? null
   const activePrediction = displayPredictions.find(
@@ -49,48 +60,58 @@ export function PredictionSidebar({
     (prediction) => prediction.passageId !== activePassageId,
   )
   const activeJob = savedJobId(activePrediction)
+  if (reference.file !== referenceFile) {
+    setReference({
+      file: referenceFile, version: reference.version + 1,
+      firstJob: activeJob, matches: {}, confirmed: {},
+    })
+  }
+  const { file, version, firstJob, matches, confirmed } = reference
+  const comparisonEnabled = Boolean(comparisonScope && file)
   const predictionModels = [...new Set(
     displayPredictions
       .filter((prediction) => prediction.provenance === 'model')
       .map((prediction) => prediction.model),
   )]
-  const jobs = comparisonScope ? displayPredictions.flatMap((prediction) => savedJobId(prediction) ?? []) : []
-  const firstJob = reference?.firstJob
+  const jobs = comparisonEnabled ? displayPredictions.flatMap((prediction) => savedJobId(prediction) ?? []) : []
   const nextJob = firstJob && jobs.includes(firstJob) && !Object.hasOwn(matches, firstJob)
     ? firstJob
     : jobs.find((job) => !Object.hasOwn(matches, job))
 
   useEffect(() => {
-    if (!nextJob || !reference) return
+    if (!nextJob || !file) return
     const controller = new AbortController()
-    void matchPredictionReference(nextJob, reference.file, controller.signal)
+    void matchPredictionReference(nextJob, file, controller.signal)
       .catch(() => null)
       .then((match) => {
-        if (!controller.signal.aborted) setMatches((items) => ({ ...items, [nextJob]: match }))
+        if (controller.signal.aborted) return
+        setReference((current) => current.version === version
+          ? { ...current, matches: { ...current.matches, [nextJob]: match } }
+          : current)
       })
     return () => controller.abort()
-  }, [nextJob, reference])
+  }, [nextJob, file, version])
 
   function comparison(prediction: Prediction | null) {
     const job = savedJobId(prediction)
-    if (!comparisonScope || !prediction || !job) return undefined
+    if (!comparisonEnabled || !prediction || !job) return undefined
     const match = matches[job]
-    const referenceStatus = !reference ? 'Attach reference PDF'
-      : match === null ? 'Reference unavailable · Enter verified text'
+    const referenceStatus = match === null ? 'Reference unavailable · Enter verified text'
       : match?.status === 'needs_review' ? 'No reliable match · Enter verified text'
       : match?.status === 'still_redacted' ? 'Still redacted'
       : undefined
     return (
       <ComparisonResult
-        key={job + ':' + referenceVersion}
+        key={job + ':' + version}
         prediction={prediction.text}
         predictionBasis={predictionProvenanceLabel(prediction)}
         onOpenPrediction={() => onSelectPassage(prediction.passageId)}
         reference={confirmed[job]}
         candidate={match?.status === 'candidate' ? match.text ?? undefined : undefined}
         referenceStatus={referenceStatus}
-        onChooseFile={() => input.current?.click()}
-        onVerify={reference ? (text) => setConfirmed((items) => ({ ...items, [job]: text })) : undefined}
+        onVerify={(text) => setReference((current) => current.version === version
+          ? { ...current, confirmed: { ...current.confirmed, [job]: text } }
+          : current)}
         split={split}
         onResize={setSplit}
       />
@@ -99,36 +120,21 @@ export function PredictionSidebar({
 
   return (
     <aside className="prediction-sidebar" aria-label="Passage predictions">
-      {comparisonScope && (
-        <input
-          ref={input}
-          type="file"
-          hidden
-          aria-label="Reference PDF"
-          accept=".pdf,application/pdf"
-          onChange={(event) => {
-            const file = event.currentTarget.files?.[0]
-            if (!file) return
-            setReference({ file, firstJob: activeJob })
-            setMatches({})
-            setConfirmed({})
-            setReferenceVersion((version) => version + 1)
-            event.currentTarget.value = ''
-          }}
-        />
-      )}
       <div className="sidebar-scroll">
         <SelectedPassage
           passage={activePassage}
           prediction={activePrediction}
+          onOpenPrediction={activeJob && activePrediction
+            ? () => onSelectPassage(activePrediction.passageId)
+            : undefined}
           onDismiss={onDismissSelection}
           missingPredictionMessage={missingPredictionMessage}
           comparison={comparison(activePrediction)}
-          evaluation={comparisonScope && (
+          evaluation={comparisonEnabled && (
             <PassageEvaluation
               jobId={activePrediction?.predictionBasis === 'model_only_v1' ? undefined : activeJob}
               reference={activeJob ? confirmed[activeJob] : undefined}
-              referenceVersion={referenceVersion}
+              referenceVersion={version}
             />
           )}
         />
@@ -151,6 +157,7 @@ export function PredictionSidebar({
             <p className="processing-label" role="status"><span aria-hidden="true" />Predicting hidden passages…</p>
           ) : null}
         </div>
+        {onReferenceChange && <GroundTruthUpload file={referenceFile} onFileChange={onReferenceChange} />}
 
         {error ? <p className="sidebar-state is-error" role="alert">{error}</p> : null}
         {phase === 'empty' && displayPredictions.length === 0 && !error ? (

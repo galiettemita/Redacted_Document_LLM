@@ -100,7 +100,6 @@ interface ComparisonResultProps {
   candidate?: string
   referenceStatus?: string
   onOpenPrediction?: () => void
-  onChooseFile?: () => void
   onVerify?: (text: string) => void
   split?: number
   onResize?: (width: number) => void
@@ -108,7 +107,7 @@ interface ComparisonResultProps {
 
 export function ComparisonResult({
   prediction, reference, predictionBasis, candidate, referenceStatus,
-  onOpenPrediction, onChooseFile, onVerify, split = 50, onResize,
+  onOpenPrediction, onVerify, split = 50, onResize,
 }: ComparisonResultProps) {
   const [draft, setDraft] = useState<string>()
   const pointer = useRef<{ id: number, offset: number } | null>(null)
@@ -155,7 +154,7 @@ export function ComparisonResult({
         {onOpenPrediction ? (
           <button
             type="button"
-            className="prediction-text comparison-prediction-open"
+            className="prediction-text prediction-text-button"
             title={predictionBasis ?? 'Show redaction'}
             onClick={onOpenPrediction}
           >
@@ -185,9 +184,7 @@ export function ComparisonResult({
         onLostPointerCapture={() => { pointer.current = null }}
       />
       <section aria-label="Ground Truth" className="reference-column">
-        <h3>{onChooseFile
-          ? <button type="button" className="reference-heading" onClick={onChooseFile} title="Attach reference PDF">Ground Truth</button>
-          : 'Ground Truth'}</h3>
+        <h3>Ground Truth</h3>
         {draft !== undefined ? (
           <textarea
             className="prediction-text reference-editor"

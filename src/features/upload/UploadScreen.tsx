@@ -1,13 +1,18 @@
 import { useRef, useState, type DragEvent } from 'react'
 import { validatePdfFile, type PdfValidationResult } from './fileValidation'
+import { GroundTruthUpload } from './GroundTruthUpload'
 
 interface UploadScreenProps {
   onFileAccepted: (file: File) => void
   onViewDemo?: (opener: HTMLButtonElement) => void
+  referenceFile?: File | null
+  onReferenceChange?: (file: File | null) => void
   validate?: (file: File) => PdfValidationResult
 }
 
-export function UploadScreen({ onFileAccepted, onViewDemo, validate = validatePdfFile }: UploadScreenProps) {
+export function UploadScreen({
+  onFileAccepted, onViewDemo, referenceFile = null, onReferenceChange, validate = validatePdfFile,
+}: UploadScreenProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -79,6 +84,9 @@ export function UploadScreen({ onFileAccepted, onViewDemo, validate = validatePd
           </button>
           {error ? <p className="upload-error" role="alert">{error}</p> : null}
         </div>
+        {onReferenceChange && (
+          <GroundTruthUpload file={referenceFile} onFileChange={onReferenceChange} showOptional />
+        )}
         {onViewDemo ? (
           <div className="demo-entry">
             <button

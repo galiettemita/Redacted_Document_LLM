@@ -13,6 +13,7 @@ export function App() {
   const localPdf = useLocalPdf()
   const [document, setDocument] = useState<DocumentDescriptor | null>(null)
   const [uploadedFile, setUploadedFile] = useState<File | null>(null)
+  const [referenceFile, setReferenceFile] = useState<File | null>(null)
   const [restoreDocumentId, setRestoreDocumentId] = useState<string | null>(
     readActiveDocumentId,
   )
@@ -120,6 +121,8 @@ export function App() {
       backendDocument={backendDocument}
       isInteractive={!demoOpen}
       onViewDemo={openDemo}
+      referenceFile={referenceFile}
+      onReferenceChange={setReferenceFile}
       onReplace={async () => {
         try {
           await backendDocument.remove()
@@ -130,11 +133,17 @@ export function App() {
         clearActiveDocumentId()
         setRestoreDocumentId(null)
         setUploadedFile(null)
+        setReferenceFile(null)
         setDocument(null)
       }}
     />
   ) : (
-    <UploadScreen onFileAccepted={openUploadedFile} onViewDemo={openDemo} />
+    <UploadScreen
+      onFileAccepted={openUploadedFile}
+      onViewDemo={openDemo}
+      referenceFile={referenceFile}
+      onReferenceChange={setReferenceFile}
+    />
   )
 
   return (

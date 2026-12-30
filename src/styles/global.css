@@ -158,6 +158,35 @@ input:focus-visible {
   font-size: 0.86rem;
 }
 
+.ground-truth-upload {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.upload-panel > .ground-truth-upload {
+  justify-content: center;
+  margin-top: 16px;
+}
+
+.sidebar-scroll > .ground-truth-upload {
+  margin: 0 24px 14px;
+}
+
+.ground-truth-filename,
+.ground-truth-optional {
+  color: var(--muted);
+  font-size: 0.78rem;
+  overflow-wrap: anywhere;
+}
+
+.ground-truth-upload .upload-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .demo-entry {
   margin-top: 20px;
   display: flex;
@@ -760,9 +789,8 @@ input:focus-visible {
   overflow-wrap: anywhere;
 }
 
-.reference-heading,
 .reference-cell,
-.comparison-prediction-open {
+.prediction-text-button {
   display: block;
   width: 100%;
   padding: 0;
@@ -771,16 +799,6 @@ input:focus-visible {
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
-}
-
-.reference-heading {
-  color: inherit;
-  font: inherit;
-}
-
-.reference-heading:hover {
-  text-decoration: underline;
-  text-underline-offset: 0.18em;
 }
 
 .reference-column .prediction-text {

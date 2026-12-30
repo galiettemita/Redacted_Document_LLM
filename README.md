@@ -144,7 +144,9 @@ The audit verifies the locked 7,976,348,471-byte SHA-256 before streaming gzip r
 
 ### Evaluate one passage
 
-On the site, select a saved archive prediction. Click **Ground Truth** to attach the later release, then click the reference text, verify the words that fill the selected box, and press Enter. Click **Evaluate** to grade the saved prediction against the verified text. Leave any unreleased portions marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words.
+**Upload Ground Truth** is optional. Choose the later release on the upload screen before opening the redacted PDF, or attach it later from the **Predictions** panel. A reference enables the resizable comparison. **Remove Ground Truth** returns the document to the prediction-only view.
+
+To score a saved archive prediction, select it, click the reference text, verify the words that fill the selected box, and press Enter. Click **Evaluate** to grade the saved prediction against the verified text. Leave any unreleased portions marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words.
 
 Evaluate sends the selected prediction, verified text and nearby paragraph to the judges. It makes no new prediction or archive search. GPT-6 Sol returns `same`, `partial` or `different`. With `REDACTED_ANTHROPIC_API_KEY` configured in the backend and worker, Claude Opus 5.5 also votes independently. Without that key, the site marks the single vote **Provisional**. The evaluator stores votes until the upload expires.
 

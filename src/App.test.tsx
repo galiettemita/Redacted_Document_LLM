@@ -23,6 +23,7 @@ describe('upload screen', () => {
       screen.getByText('Upload a redacted PDF to explore AI predictions for its hidden passages.'),
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Choose PDF' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Upload Ground Truth' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'View fictional demo' })).toBeInTheDocument()
     expect(screen.queryByText('Simulated prediction')).not.toBeInTheDocument()
   })
@@ -138,6 +139,26 @@ describe('document lifecycle', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Replace document' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Explore what’s behind the redactions' })).toBeInTheDocument())
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:uploaded-pdf')
+  })
+
+  it('carries the optional reference from upload into the workspace and clears it on document replacement', async () => {
+    render(<App />)
+    fireEvent.change(screen.getByLabelText('Ground Truth PDF'), {
+      target: { files: [new File(['%PDF-1.7'], 'later-release.pdf', { type: 'application/pdf' })] },
+    })
+    expect(screen.getByText('later-release.pdf')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Choose PDF' })).toBeEnabled()
+
+    fireEvent.change(screen.getByLabelText('Choose PDF'), {
+      target: { files: [new File(['%PDF-1.7'], 'local-record.pdf', { type: 'application/pdf' })] },
+    })
+    expect(await screen.findByText('local-record.pdf')).toBeInTheDocument()
+    expect(screen.getByText('later-release.pdf')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Replace Ground Truth' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace document' }))
+    expect(await screen.findByRole('button', { name: 'Choose PDF' })).toBeInTheDocument()
+    expect(screen.queryByText('later-release.pdf')).not.toBeInTheDocument()
   })
 
   it('opens the local viewer while the backend upload is still pending', () => {

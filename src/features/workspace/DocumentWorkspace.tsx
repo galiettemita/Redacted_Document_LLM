@@ -34,6 +34,8 @@ interface DocumentWorkspaceProps {
   backendDocument?: BackendDocumentState
   backendApi?: BackendApi
   predictionService?: PredictionService
+  referenceFile?: File | null
+  onReferenceChange?: (file: File | null) => void
 }
 
 type PassageSaveStatus = 'idle' | 'saving' | 'saved' | 'failed'
@@ -68,6 +70,8 @@ export function DocumentWorkspace({
   backendDocument,
   backendApi = defaultBackendApi,
   predictionService,
+  referenceFile,
+  onReferenceChange,
 }: DocumentWorkspaceProps) {
   const [state, dispatch] = useReducer(workspaceReducer, initialWorkspaceState)
   const [sidebarSelectionCount, setSidebarSelectionCount] = useState(0)
@@ -956,6 +960,8 @@ export function DocumentWorkspace({
             onSelectPassage={handleSelectPassage}
             onDismissSelection={() => dispatch({ type: 'dismiss' })}
             comparisonScope={document.backendDocumentId}
+            referenceFile={referenceFile}
+            onReferenceChange={onReferenceChange}
             missingPredictionMessage={passageSaveStatus === 'saving'
               ? 'Preparing this passage…'
               : detectionStatus === 'detecting'

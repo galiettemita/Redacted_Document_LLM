@@ -5,6 +5,7 @@ interface SelectedPassageProps {
   passage: Passage | null
   prediction: Prediction | null
   onDismiss: () => void
+  onOpenPrediction?: () => void
   missingPredictionMessage?: string
   comparison?: React.ReactNode
   evaluation?: React.ReactNode
@@ -14,6 +15,7 @@ export function SelectedPassage({
   passage,
   prediction,
   onDismiss,
+  onOpenPrediction,
   missingPredictionMessage = 'Prediction is still processing…',
   comparison,
   evaluation,
@@ -37,7 +39,18 @@ export function SelectedPassage({
           </div>
           {comparison ?? (prediction ? (
             <>
-              <p className="prediction-text">{prediction.text}</p>
+              {onOpenPrediction ? (
+                <button
+                  className="prediction-text prediction-text-button"
+                  type="button"
+                  title="Show redaction"
+                  onClick={onOpenPrediction}
+                >
+                  {prediction.text}
+                </button>
+              ) : (
+                <p className="prediction-text">{prediction.text}</p>
+              )}
               {provenanceLabel ? (
                 <p className="prediction-provenance">{provenanceLabel}</p>
               ) : null}

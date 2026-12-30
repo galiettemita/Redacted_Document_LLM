@@ -51,6 +51,7 @@
 - [x] Add an OpenAI-only preview for inspecting both predictions with a provisional GPT-6 Sol vote per prediction.
 - [x] Add evaluation to the selected passage on the website after reference confirmation, with background processing and provisional or two-judge votes.
 - [x] Grade the existing archive prediction directly against the verified reference and remove the closed-book evaluation flow and display.
+- [x] Offer optional ground truth before or after opening a redacted PDF. Verify prediction-only mode, resizable comparison, and evaluation visibility on desktop and mobile.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend
