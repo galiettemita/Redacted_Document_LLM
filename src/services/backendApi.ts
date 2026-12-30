@@ -396,16 +396,17 @@ export function createBackendApi(fetchImplementation?: typeof fetch): BackendApi
 }
 
 export interface ReferenceMatch {
-  status: 'candidate' | 'needs_review' | 'still_redacted'
+  status: 'candidate' | 'needs_review' | 'still_redacted' | 'partial'
   page: number | null
   text: string | null
+  revision: number
 }
 
-export function matchPredictionReference(jobId: string, file: File, signal: AbortSignal) {
+export function matchDocumentReference(documentId: string, file: File, signal: AbortSignal) {
   const body = new FormData()
   body.append('file', file)
-  return requestJson<ReferenceMatch>(
-    globalThis.fetch, `/v1/analysis/${encodeURIComponent(jobId)}:match-reference`,
+  return requestJson<Record<string, ReferenceMatch>>(
+    globalThis.fetch, `/v1/documents/${encodeURIComponent(documentId)}:match-reference`,
     { method: 'POST', body, signal, cache: 'no-store' },
   )
 }

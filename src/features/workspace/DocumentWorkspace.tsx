@@ -960,6 +960,8 @@ export function DocumentWorkspace({
             onSelectPassage={handleSelectPassage}
             onDismissSelection={() => dispatch({ type: 'dismiss' })}
             comparisonScope={document.backendDocumentId}
+            referenceReady={detectionStatus === 'ready'
+              && passageSaveStatus !== 'saving' && passageRemovalStatus !== 'deleting'}
             referenceFile={referenceFile}
             onReferenceChange={onReferenceChange}
             missingPredictionMessage={passageSaveStatus === 'saving'

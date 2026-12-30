@@ -1,4 +1,7 @@
 import hashlib
+from collections import defaultdict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from shutil import copyfileobj
@@ -6,6 +9,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated
 from uuid import UUID
 
+import pymupdf
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 from pytesseract import TesseractNotFoundError
@@ -23,9 +27,11 @@ from redacted_backend.db.repositories.visible_examples import (
     VisibleExampleRepository,
     artifact_example,
 )
+from redacted_backend.documents.reference_document import ReferenceDocument
 from redacted_backend.documents.reference_match import ReferenceMatch, match_reference
 from redacted_backend.documents.validation import PdfValidationError, validate_pdf
 from redacted_backend.domain.analysis import PredictionBasis
+from redacted_backend.domain.passages import PassageRecord
 from redacted_backend.domain.retrieval import Bm25RetrievalTrace, RetrievalTrace
 from redacted_backend.evaluation import validate_reference_answer
 from redacted_backend.jobs.evaluations import (
@@ -39,6 +45,11 @@ from redacted_backend.models.prompts import (
     render_model_only_prediction_prompt,
     render_prediction_prompt,
 )
+from redacted_backend.storage.local import LocalDocumentStore
+
+
+class PassageReferenceMatch(ReferenceMatch):
+    revision: int
 
 
 class EvaluationRequest(BaseModel):
@@ -75,30 +86,50 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         job_id: UUID, file: Annotated[UploadFile, File()], response: Response,
     ) -> ReferenceMatch:
         response.headers["Cache-Control"] = "no-store"
-        if file.content_type not in {"application/pdf", "application/x-pdf", "application/octet-stream"}:
-            raise HTTPException(415, detail="Reference must be a PDF")
         _job, document, passage, example = _completed_example(database, job_id)
-        sha256 = _hash_stream(file.file, settings.pdf_max_file_bytes)
-        if sha256 == document.sha256:
-            raise HTTPException(422, detail="Choose the later release")
-        file.file.seek(0)
-        with TemporaryDirectory(prefix="redacted-reference-") as directory:
-            path = Path(directory) / "reference.pdf"
-            with path.open("wb") as target:
-                copyfileobj(file.file, target)
-            try:
-                validate_pdf(path, _pdf_limits(settings))
-                result = match_reference(
-                    path,
-                    [word for word in example.visible_words if word.page_number == passage.page_number],
-                    passage.rects,
-                )
-            except PdfValidationError as error:
-                raise HTTPException(422, detail={"code": error.code, "message": error.message}) from error
-            except (RuntimeError, TesseractNotFoundError) as error:
-                raise HTTPException(422, detail="Reference text could not be read") from error
+        with _reference_pdf(file, settings, document.sha256) as path:
+            result = match_reference(
+                path,
+                [word for word in example.visible_words if word.page_number == passage.page_number],
+                passage.rects,
+            )
         _completed_example(database, job_id)
         return result
+
+    @router.post("/documents/{document_id}:match-reference")
+    def compare_document_reference(
+        document_id: UUID, file: Annotated[UploadFile, File()], response: Response,
+    ) -> dict[UUID, PassageReferenceMatch]:
+        response.headers["Cache-Control"] = "no-store"
+        if database is None:
+            raise HTTPException(503, detail="Comparison unavailable")
+        with database.session_factory() as session:
+            document = DocumentRepository(session).get_live(document_id)
+            if document is None:
+                raise HTTPException(404, detail="Document unavailable")
+            passages = PassageRepository(session).list_live_for_document(document_id)
+        by_page: dict[int, list[PassageRecord]] = defaultdict(list)
+        for passage in passages:
+            by_page[passage.page_number].append(passage)
+        source_path = LocalDocumentStore(settings.document_storage_root).resolve(document.storage_key)
+        matches = {}
+        with _reference_pdf(file, settings, document.sha256) as path:
+            with pymupdf.open(source_path) as source, pymupdf.open(path) as reference:
+                matcher = ReferenceDocument(source, reference)
+                for page, targets in by_page.items():
+                    results = matcher.match_page(page, [target.rects for target in targets])
+                    for target, result in zip(targets, results, strict=True):
+                        matches[target.id] = PassageReferenceMatch(
+                            **result.model_dump(), revision=target.revision,
+                        )
+
+        with database.session_factory() as session:
+            latest = DocumentRepository(session).get_live(document_id)
+            if latest is None:
+                raise HTTPException(404, detail="Document unavailable")
+            if latest.mask_set_revision != document.mask_set_revision:
+                raise HTTPException(409, detail="The marked passages changed during comparison")
+        return matches
 
     @router.put("/analysis/{job_id}/evaluations/{run_id}", response_model=EvaluationView)
     def start_evaluation(
@@ -166,6 +197,26 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         return _evaluation_view(run)
 
     return router
+
+
+@contextmanager
+def _reference_pdf(file: UploadFile, settings: Settings, original_sha256: str) -> Iterator[Path]:
+    if file.content_type not in {"application/pdf", "application/x-pdf", "application/octet-stream"}:
+        raise HTTPException(415, detail="Reference must be a PDF")
+    if _hash_stream(file.file, settings.pdf_max_file_bytes) == original_sha256:
+        raise HTTPException(422, detail="Choose the later release")
+    file.file.seek(0)
+    with TemporaryDirectory(prefix="redacted-reference-") as directory:
+        path = Path(directory) / "reference.pdf"
+        with path.open("wb") as target:
+            copyfileobj(file.file, target)
+        try:
+            validate_pdf(path, _pdf_limits(settings))
+            yield path
+        except PdfValidationError as error:
+            raise HTTPException(422, detail={"code": error.code, "message": error.message}) from error
+        except (RuntimeError, TesseractNotFoundError) as error:
+            raise HTTPException(422, detail="Reference text could not be read") from error
 
 
 def _evaluation_view(run: EvaluationRun) -> EvaluationView:

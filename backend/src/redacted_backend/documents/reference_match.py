@@ -18,7 +18,7 @@ from redacted_backend.domain.visible_examples import PageWord
 
 
 class ReferenceMatch(BaseModel):
-    status: Literal["candidate", "needs_review", "still_redacted"]
+    status: Literal["candidate", "needs_review", "still_redacted", "partial"]
     page: int | None = None
     text: str | None = None
 
@@ -32,7 +32,7 @@ def match_reference(
 ) -> ReferenceMatch:
     # Old saved predictions may join multiple spans. Ask for review rather than
     # guessing which of those spans the prediction is attached to.
-    if len(rects) != 1 or rects[0].height < 0.006 or rects[0].width < 0.012:
+    if len(rects) != 1:
         return ReferenceMatch(status="needs_review")
     source = _anchors(source_words)
     options = []

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PredictionSidebar } from './PredictionSidebar'
@@ -104,10 +104,13 @@ describe('ground-truth comparison', () => {
 
   it('resizes the selected passage and saved rows together after attaching a reference', async () => {
     const onSelectPassage = vi.fn()
-    vi.stubGlobal('fetch', async () => Response.json({ status: 'needs_review', page: 1, text: null }))
+    vi.stubGlobal('fetch', async () => Response.json({
+      'passage-7': { status: 'needs_review', page: 1, text: null, revision: 1 },
+      'passage-8': { status: 'needs_review', page: 2, text: null, revision: 1 },
+    }))
     render(<SidebarWithUpload onSelectPassage={onSelectPassage} />)
     attach('reference.pdf')
-    await screen.findAllByTitle('No reliable match · Enter verified text')
+    await screen.findAllByText('Needs Review')
     const dividers = screen.getAllByRole('separator', { name: 'Resize comparison' })
     expect(dividers).toHaveLength(2)
     fireEvent.keyDown(dividers[0], { key: 'ArrowRight' })
@@ -121,13 +124,16 @@ describe('ground-truth comparison', () => {
   })
 
   it('matches saved rows on attachment and compares an inline correction only after confirmation', async () => {
-    vi.stubGlobal('fetch', async (url: string) => Response.json({
-      status: 'candidate', page: 1, text: url.includes('other-job') ? '1812 and 1829' : 'Z 1',
+    const match = vi.fn(async () => Response.json({
+      'passage-7': { status: 'candidate', page: 1, text: 'Z 1', revision: 1 },
+      'passage-8': { status: 'candidate', page: 2, text: '1812 and 1829', revision: 1 },
     }))
+    vi.stubGlobal('fetch', match)
     const { rerender } = renderSidebar()
     attach('reference.pdf')
     const candidate = await screen.findByRole('button', { name: 'Verify Ground Truth: Z 1' })
     expect(await screen.findByRole('button', { name: 'Verify Ground Truth: 1812 and 1829' })).toBeInTheDocument()
+    expect(match).toHaveBeenCalledTimes(1)
     expect(screen.queryByText('PM 4:36')).not.toBeInTheDocument()
     fireEvent.click(candidate)
     const cell = screen.getByRole('textbox', { name: 'Ground Truth' })
@@ -141,9 +147,48 @@ describe('ground-truth comparison', () => {
     expect(await screen.findByRole('button', { name: 'Verify Ground Truth: Z 1' })).toBeInTheDocument()
   })
 
+  it('reads a selected passage before predictions run', async () => {
+    const match = vi.fn(async () => Response.json({
+      'passage-7': { status: 'partial', page: 1, text: '21 [Still redacted]', revision: 1 },
+    }))
+    vi.stubGlobal('fetch', match)
+    render(<PredictionSidebar
+      {...sidebar}
+      predictions={[]}
+      phase="idle"
+      referenceFile={new File(['sample'], 'reference.pdf', { type: 'application/pdf' })}
+    />)
+    expect(await screen.findByText('21 [Still redacted]')).toBeInTheDocument()
+    expect(screen.getByText('Partly Revealed')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Evaluate' })).not.toBeInTheDocument()
+    expect(match).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores an older PDF that finishes after its replacement', async () => {
+    let finishFirst: (response: Response) => void = () => {}
+    const stale = new Promise<Response>((resolve) => { finishFirst = resolve })
+    const match = vi.fn()
+      .mockReturnValueOnce(stale)
+      .mockResolvedValueOnce(Response.json({
+        'passage-7': { status: 'candidate', page: 1, text: 'New answer', revision: 1 },
+      }))
+    vi.stubGlobal('fetch', match)
+    renderSidebar()
+    attach('first.pdf')
+    expect(screen.getAllByText('Matching…')).toHaveLength(2)
+    attach('second.pdf')
+    expect(await screen.findByText('New answer')).toBeInTheDocument()
+    await act(async () => {
+      finishFirst(Response.json({
+        'passage-7': { status: 'candidate', page: 1, text: 'Old answer', revision: 1 },
+      }))
+    })
+    expect(screen.queryByText('Old answer')).not.toBeInTheDocument()
+  })
+
   it('shows evaluation only after confirming an attached reference and clears the vote on removal', async () => {
     vi.stubGlobal('fetch', async (url: string) => url.includes(':match-reference')
-      ? Response.json({ status: 'candidate', page: 1, text: '21' })
+      ? Response.json({ 'passage-7': { status: 'candidate', page: 1, text: '21', revision: 1 } })
       : Response.json({
         id: 'evaluation', status: 'complete', mode: 'provisional', stage: 'Evaluation complete',
         votes: [{ model: 'gpt-6-sol', label: 'partial' }], outcome: 'provisional', error: null,

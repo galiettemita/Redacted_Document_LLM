@@ -53,6 +53,7 @@
 - [x] Grade the existing archive prediction directly against the verified reference and remove the closed-book evaluation flow and display.
 - [x] Offer optional ground truth before or after opening a redacted PDF. Verify prediction-only mode, resizable comparison, and evaluation visibility on desktop and mobile.
 - [x] Hide the remaining-predictions button when all prepared passages have predictions.
+- [x] Match uploaded ground truth once per document revision, using the visible page and box surroundings. Show extracted text, partial coverage, and review states before predictions finish. Verify the live 17-page comparison and OCR on a fully revealed scanned pair.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend

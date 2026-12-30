@@ -94,7 +94,8 @@ const MIN_SPLIT = 20
 const MAX_SPLIT = 80
 
 interface ComparisonResultProps {
-  prediction: string
+  prediction?: string
+  predictionStatus?: string
   reference?: string
   predictionBasis?: string | null
   candidate?: string
@@ -106,7 +107,7 @@ interface ComparisonResultProps {
 }
 
 export function ComparisonResult({
-  prediction, reference, predictionBasis, candidate, referenceStatus,
+  prediction, predictionStatus, reference, predictionBasis, candidate, referenceStatus,
   onOpenPrediction, onVerify, split = 50, onResize,
 }: ComparisonResultProps) {
   const [draft, setDraft] = useState<string>()
@@ -114,7 +115,7 @@ export function ComparisonResult({
   const columns = useRef<HTMLDivElement>(null)
   const referenceCell = useRef<HTMLButtonElement>(null)
   const runs = useMemo(() => (
-    reference && !/\[STILL\s+REDACTED\]/iu.test(reference) ? compareWords(prediction, reference) : undefined
+    prediction && reference && !/\[STILL\s+REDACTED\]/iu.test(reference) ? compareWords(prediction, reference) : undefined
   ), [prediction, reference])
 
   function resize(width: number) {
@@ -145,8 +146,8 @@ export function ComparisonResult({
     requestAnimationFrame(() => referenceCell.current?.focus())
   }
 
-  const predictionText = markedText(runs?.prediction, prediction, 'comparison-added')
-  const referenceText = reference ?? candidate ?? '—'
+  const predictionText = markedText(runs?.prediction, prediction ?? predictionStatus ?? 'Waiting for Prediction', 'comparison-added')
+  const referenceText = reference ?? candidate ?? referenceStatus ?? '—'
   return (
     <div className="reference-columns" ref={columns} style={{ '--comparison-left': `${split}%` } as CSSProperties}>
       <section aria-label="Prediction" className="reference-column">
@@ -185,6 +186,9 @@ export function ComparisonResult({
       />
       <section aria-label="Ground Truth" className="reference-column">
         <h3>Ground Truth</h3>
+        {candidate && referenceStatus && !reference ? (
+          <p className="prediction-provenance">{referenceStatus}</p>
+        ) : null}
         {draft !== undefined ? (
           <textarea
             className="prediction-text reference-editor"

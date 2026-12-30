@@ -50,3 +50,24 @@ def test_saved_input_is_verified_and_reference_uses_no_generation(tmp_path, monk
         saved_job.prediction_payload = {**saved_job.prediction_payload, "prompt_sha256": "0" * 64}
     mismatched = asyncio.run(request(app, "GET", f"/v1/analysis/{job.id}/model-input"))
     assert mismatched.status_code == 409
+
+
+def test_uploaded_reference_matches_detected_passages_without_a_prediction(tmp_path):
+    app, document, passage = create_test_app_and_passage(tmp_path)
+    source = tmp_path / "stored-documents" / document.storage_key
+    source.parent.mkdir(parents=True)
+    source.write_bytes(make_pdf(text="Original visible bulletin"))
+    response = asyncio.run(request(
+        app, "POST", f"/v1/documents/{document.id}:match-reference",
+        files={"file": ("reference.pdf", make_pdf(text="Unrelated reference page"), "application/pdf")},
+    ))
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-store"
+    assert response.json() == {
+        str(passage.id): {
+            "status": "needs_review", "page": None, "text": None, "revision": passage.revision,
+        },
+    }
+    with app.state.database.session_factory() as session:
+        assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 0

@@ -1,0 +1,160 @@
+from collections.abc import Sequence
+from dataclasses import dataclass
+from functools import cached_property, lru_cache
+
+import cv2
+import numpy as np
+import pymupdf
+
+from redacted_backend.domain.passages import PassageRect
+
+
+Bounds = tuple[float, float, float, float]
+
+
+@dataclass
+class RegisteredPage:
+    page: int
+    transform: np.ndarray
+    original: np.ndarray
+    reference: np.ndarray
+    visible: np.ndarray
+
+    def project(self, rect: PassageRect) -> Bounds:
+        height, width = self.original.shape
+        ref_height, ref_width = self.reference.shape
+        x, y = rect.x * width, rect.y * height
+        right, bottom = x + rect.width * width, y + rect.height * height
+        corners = np.array([[x, y, 1], [right, y, 1], [x, bottom, 1], [right, bottom, 1]])
+        projected = corners @ self.transform.T / np.array([ref_width, ref_height])
+        left, top = projected.min(axis=0)
+        right, bottom = projected.max(axis=0)
+        return float(left), float(top), float(right), float(bottom)
+
+    def corroborates(self, rect: PassageRect) -> bool:
+        return self.corroborates_edges(rect, rect)
+
+    @cached_property
+    def _aligned(self) -> np.ndarray:
+        height, width = self.original.shape
+        return cv2.warpAffine(
+            self.reference, self.transform, (width, height),
+            flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderValue=255,
+        )
+
+    def corroborates_edges(self, first: PassageRect, last: PassageRect) -> bool:
+        height, width = self.original.shape
+        start_x, start_y = round(first.x * width), round(first.y * height)
+        end_x = round((last.x + last.width) * width)
+        end_y = round((last.y + last.height) * height)
+        start_right = round((first.x + first.width) * width)
+        start_bottom = round((first.y + first.height) * height)
+        end_left, end_top = round(last.x * width), round(last.y * height)
+        margin = round(width * 0.09)
+        vertical = max(12, round(height * 0.025))
+        strips = [
+            (start_x - margin, start_y - 2, start_x - 2, start_bottom + 2),
+            (end_x + 2, end_top - 2, end_x + margin, end_y + 2),
+            (start_x - margin // 2, start_y - vertical, start_right + margin // 2, start_y - 2),
+            (end_left - margin // 2, end_y + 2, end_x + margin // 2, end_y + vertical),
+        ]
+        matches = 0
+        horizontal_ink = False
+        horizontal_match = False
+        for index, (left, top, right, bottom) in enumerate(strips):
+            if right <= 0 or bottom <= 0 or left >= width or top >= height:
+                continue
+            area = np.s_[max(0, top):min(height, bottom), max(0, left):min(width, right)]
+            original, visible = self.original[area], self.visible[area]
+            agrees = _same_ink(original, self._aligned[area], visible)
+            if index < 2:
+                horizontal_ink |= np.count_nonzero((original < 155) & (visible > 0)) >= 20
+                horizontal_match |= agrees
+            matches += agrees
+        return matches >= 2 and (horizontal_match or not horizontal_ink)
+
+
+class ReferenceRegistration:
+    """Locate the same scanned page with evidence outside the source redactions."""
+
+    def __init__(self, reference: pymupdf.Document):
+        self.reference = reference
+        self._features = cv2.SIFT_create(nfeatures=1200)
+        self._matcher = cv2.BFMatcher(cv2.NORM_L2)
+        self._reference_features = lru_cache(maxsize=24)(self._render_reference)
+
+    def identify(
+        self, original: pymupdf.Page, redactions: Sequence[PassageRect],
+        candidates: Sequence[int],
+    ) -> RegisteredPage | None:
+        earlier = _render(original)
+        height, width = earlier.shape
+        visible = np.full_like(earlier, 255)
+        for rect in redactions:
+            cv2.rectangle(
+                visible,
+                (round(rect.x * width) - 3, round(rect.y * height) - 3),
+                (round((rect.x + rect.width) * width) + 3, round((rect.y + rect.height) * height) + 3),
+                0, -1,
+            )
+        source, descriptors = self._features.detectAndCompute(earlier, visible)
+        if descriptors is None:
+            return None
+        fits = []
+        for page_number in dict.fromkeys(candidates):
+            later, target, other = self._reference_features(page_number)
+            if other is None or len(other) < 2:
+                continue
+            mutual = [
+                (source[one.queryIdx].pt, target[one.trainIdx].pt)
+                for pair in self._matcher.knnMatch(descriptors, other, k=2)
+                if len(pair) == 2
+                for one, two in [pair] if one.distance < 0.72 * two.distance
+            ]
+            if len(mutual) < 8:
+                continue
+            original_points, reference_points = np.asarray(mutual, dtype=np.float32).transpose(1, 0, 2)
+            matrix, inliers = cv2.estimateAffine2D(
+                np.ascontiguousarray(original_points), np.ascontiguousarray(reference_points),
+                method=cv2.RANSAC, ransacReprojThreshold=3.0,
+            )
+            if matrix is None or inliers is None or np.linalg.det(matrix[:, :2]) <= 0:
+                continue
+            supported = inliers.ravel().astype(bool)
+            points = original_points[supported]
+            if len(points) < 4:
+                continue
+            spread = float(np.prod(np.ptp(points, axis=0) / [width, height]))
+            fits.append((len(points), spread, len(points) / len(mutual), page_number, matrix, later))
+        if not fits:
+            return None
+        fits.sort(key=lambda entry: entry[0], reverse=True)
+        count, spread, ratio, page, transform, later = fits[0]
+        if count < 12 or spread < 0.12 or ratio < (0.25 if count >= 30 else 0.40):
+            return None
+        if len(fits) > 1 and count - fits[1][0] < max(5, count * 0.20):
+            return None
+        return RegisteredPage(page, transform, earlier, later, visible)
+
+    def _render_reference(self, page_number: int):
+        gray = _render(self.reference[page_number - 1])
+        points, descriptors = self._features.detectAndCompute(gray, None)
+        return gray, points, descriptors
+
+
+def _render(page: pymupdf.Page) -> np.ndarray:
+    scale = min(105 / 72, 1800 / max(page.rect.width, page.rect.height))
+    pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), colorspace=pymupdf.csGRAY)
+    return np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(pixmap.height, pixmap.width)
+
+
+def _same_ink(original: np.ndarray, reference: np.ndarray, visible: np.ndarray) -> bool:
+    source_ink = ((original < 155) & (visible > 0)).astype(np.uint8)
+    reference_ink = ((reference < 155) & (visible > 0)).astype(np.uint8)
+    source_count, reference_count = int(source_ink.sum()), int(reference_ink.sum())
+    if min(source_count, reference_count) < 20:
+        return False
+    kernel = np.ones((3, 3), dtype=np.uint8)
+    source_overlap = np.count_nonzero(source_ink & cv2.dilate(reference_ink, kernel))
+    reference_overlap = np.count_nonzero(reference_ink & cv2.dilate(source_ink, kernel))
+    return source_overlap / source_count >= 0.74 and reference_overlap / reference_count >= 0.74
