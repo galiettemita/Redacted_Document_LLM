@@ -318,3 +318,5 @@
       - [x] Align the production input-token request with the current provider schema by excluding generation-only fields, with a regression test and full backend/frontend verification.
       - [x] Count the selected one-passage closed-book request at 131 exact provider input tokens while every paid-generation approval remains disabled.
       - [x] Apply the pending prediction-basis migration, complete exactly one approved model-only job, persist its provider provenance and $0.00591 actual cost, and close both paid-call gates again.
+
+- [x] Audited the live FOIArchive BM25 index against the paper. The 1958-12-27 CIB has two confirmed indexed records (DOC_0003000010 and CIA-RDP79T00975A004200210001-1). A separate weekly summary repeats its reporting. A clean holdout still requires verifying the target releases are excluded from retrieved evidence.
