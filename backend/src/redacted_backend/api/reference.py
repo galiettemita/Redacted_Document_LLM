@@ -28,7 +28,12 @@ from redacted_backend.documents.validation import PdfValidationError, validate_p
 from redacted_backend.domain.analysis import PredictionBasis
 from redacted_backend.domain.retrieval import Bm25RetrievalTrace, RetrievalTrace
 from redacted_backend.evaluation import validate_reference_answer
-from redacted_backend.jobs.evaluations import EvaluationRun, EvaluationStore, EvaluationView
+from redacted_backend.jobs.evaluations import (
+    EvaluationRun,
+    EvaluationStore,
+    EvaluationView,
+    saved_archive_prediction,
+)
 from redacted_backend.jobs.queue import DramatiqAnalysisDispatcher
 from redacted_backend.models.prompts import (
     render_model_only_prediction_prompt,
@@ -109,9 +114,10 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         except ValueError as error:
             raise HTTPException(422, detail=str(error)) from error
         job, document, passage, _ = _completed_example(database, job_id)
-        basis = PredictionBasis(job.prediction_basis)
-        if basis == PredictionBasis.MODEL_ONLY_V1:
-            raise HTTPException(409, detail="Choose a saved archive prediction to compare")
+        try:
+            saved_archive_prediction(job)
+        except ValueError as error:
+            raise HTTPException(409, detail=str(error)) from error
         answer_hash = hashlib.sha256(answer.encode()).hexdigest()
         try:
             run = evaluations.get(job_id, run_id)
@@ -129,7 +135,6 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
                     passage_id=passage.id,
                     revision=passage.revision,
                     mode="two-judge" if settings.anthropic_api_key else "provisional",
-                    basis=basis,
                     answer=answer,
                     answer_hash=answer_hash,
                 )

@@ -16,7 +16,7 @@ interface Attempt {
 
 export function PassageEvaluation({ jobId, reference, referenceVersion }: PassageEvaluationProps) {
   const [attempts, setAttempts] = useState<Record<string, Attempt>>({})
-  const key = jobId && reference ? JSON.stringify([jobId, referenceVersion, reference]) : null
+  const key = jobId && reference ? JSON.stringify(['archive', jobId, referenceVersion, reference]) : null
   const attempt = key ? attempts[key] : undefined
   const attemptId = attempt?.id
   const connection = attempt?.connection
@@ -81,49 +81,22 @@ export function PassageEvaluation({ jobId, reference, referenceVersion }: Passag
       ) : attempt && result?.status !== 'complete' ? (
         <p className="evaluation-stage" role="status">{result?.stage ?? 'Starting evaluation'}</p>
       ) : null}
-      {result && (
-        <>
+      {result && result.votes.length > 0 && (
+        <div className="evaluation-result">
           <p className="evaluation-mode">
             {result.mode === 'provisional' ? 'Provisional'
               : result.outcome === 'correct' ? 'Correct'
               : result.outcome === 'not_correct' ? 'Not Confirmed'
               : 'Two Judges'}
           </p>
-          <div className="evaluation-columns">
-            <EvaluationColumn
-              title="Closed Book"
-              text={result.closed_book}
-              votes={result.votes.filter((vote) => vote.arm === 'closed-book')}
-            />
-            <EvaluationColumn
-              title="With Archive"
-              text={result.with_archive}
-              votes={result.votes.filter((vote) => vote.arm === 'archive-assisted')}
-              empty={result.outcome === 'set_aside_closed_book' ? 'Set Aside' : undefined}
-            />
-          </div>
-        </>
+          {result.votes.map((vote) => (
+            <p className="evaluation-vote" key={vote.model}>
+              {vote.model.startsWith('gpt-6-sol') ? 'GPT-6 Sol' : 'Claude Opus 5.5'}
+              <strong>{vote.label}</strong>
+            </p>
+          ))}
+        </div>
       )}
     </section>
-  )
-}
-
-function EvaluationColumn({ title, text, votes, empty = '—' }: {
-  title: string
-  text: string | null
-  votes: PassageEvaluationResult['votes']
-  empty?: string
-}) {
-  return (
-    <div className="evaluation-column">
-      <h3>{title}</h3>
-      <p className="prediction-text">{text ?? empty}</p>
-      {votes.map((vote) => (
-        <p className="evaluation-vote" key={vote.model}>
-          {vote.model.startsWith('gpt-6-sol') ? 'GPT-6 Sol' : 'Claude Opus 5.5'}
-          <strong>{vote.label}</strong>
-        </p>
-      ))}
-    </div>
   )
 }

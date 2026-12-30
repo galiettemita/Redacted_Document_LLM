@@ -144,31 +144,11 @@ The audit verifies the locked 7,976,348,471-byte SHA-256 before streaming gzip r
 
 ### Evaluate one passage
 
-On the site, select a saved archive prediction. Click **Ground Truth** to attach the later release, then click the reference text, verify the words that fill the selected box, and press Enter. Click **Evaluate** to see **Closed Book** and **With Archive** with their votes. Leave any unreleased portions marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words.
+On the site, select a saved archive prediction. Click **Ground Truth** to attach the later release, then click the reference text, verify the words that fill the selected box, and press Enter. Click **Evaluate** to grade the saved prediction against the verified text. Leave any unreleased portions marked `[STILL REDACTED]` and pick a passage with at most 90 revealed words.
 
-Without `REDACTED_ANTHROPIC_API_KEY` in the backend and worker environment, the site uses GPT-6 Sol and marks its votes **Provisional**. Configure that server-side key and recreate the backend and worker to enable the two-judge run. The website keeps judge results apart from the saved prediction and uses the same archive mode as the saved prediction. It stores evaluation progress until the upload expires.
+Evaluate sends the selected prediction, verified text and nearby paragraph to the judges. It makes no new prediction or archive search. GPT-6 Sol returns `same`, `partial` or `different`. With `REDACTED_ANTHROPIC_API_KEY` configured in the backend and worker, Claude Opus 5.5 also votes independently. Without that key, the site marks the single vote **Provisional**. The evaluator stores votes until the upload expires.
 
-For a Terminal evaluation and a local report, upload the redacted PDF and wait for the site to prepare it. Open the later release in a PDF viewer and verify the exact words inside the selected box.
-
-From the checkout running the local site, open Terminal and run this command.
-
-```bash
-./scripts/evaluate-passage.zsh --document Pair_2-1.pdf --passage 'Passage 7'
-```
-
-Use the uploaded filename and passage label shown on the site. The command shows the page and visible context so you can double-check the box. Paste the verified text on one line, then type `run` to authorize calls for this evaluation. The command uses the site's configured OpenAI key and prompts privately for an Anthropic API key if `ANTHROPIC_API_KEY` is absent from your environment. GPT-6 Sol and Claude Opus 5.5 must be available to those keys. The key prompt and the evaluation run in Terminal.
-
-1. GPT-6 Astra makes one closed-book prediction from the earlier release using the frozen Appendix F prompt.
-2. GPT-6 Sol and Claude Opus 5.5 independently grade that prediction using only the target's paragraph window, the verified text and the prediction. They each return `same`, `partial` or `different`. If either returns `same`, the passage is set aside before searching for evidence.
-3. For passages that pass the screen, GPT-6 Astra generates a query, searches the selected archive and makes one prediction. Both judges grade it independently. The result counts as correct only when both return `same`. A failed or malformed judge response leaves the evaluation incomplete.
-
-The default `--basis keyword` uses the live FOIArchive keyword index. Use `--basis closed-book` for the screening step alone. `--basis hybrid` requires the certified dense index and its live approval. `--basis paper` requires the complete verified paper corpus, its indexes and its live approval. The command checks the requested mode and stops if it is unavailable.
-
-Add `--openai-only` to preview both predictions using your configured OpenAI API key. GPT-6 Sol grades each prediction, and the archive-assisted arm runs even when Sol rates the closed-book answer `same`. The terminal and report label these one-judge votes as provisional. Remove the flag to use Andrew's two-judge screen.
-
-Private newline-delimited JSON reports go to `var/paper-evaluation/` and contain the verified text, model outputs, judge votes, provider IDs and usage, and any retrieval queries and evidence. The generator receives the earlier release and, when applicable, the archive excerpts. The verified answer goes only to the judge prompts. The command leaves site predictions and their display intact. Astra requests use the existing provider ledger. The manually started judge calls are billed by their respective providers and record usage in the evaluation report.
-
-The one-passage run implements the paper's closed-book screen and pass@1 vote rule. For judging and the archive context query, it uses the target paragraph plus a neighboring paragraph on a side where the target reaches the paragraph boundary. The app derives those paragraph boundaries from the PDF. Manual reference confirmation, standard-tier requests, and the 4,096-token judge output cap are implementation choices. Opus receives the same Appendix F prompt as Sol with a JSON enum to constrain its vote to the paper's three labels. The keyword run uses two retrieval lists and the available corpus. It does not measure the paper's already-public classifications, oracle condition or pass@5.
+The site uses Appendix F's fact-based rubric and counts a two-judge result as correct only when both vote `same`. It scores the archive-assisted result directly, with the closed-book screen omitted. These scores therefore cover all selected archive predictions, including passages a model might have guessed from the visible text alone.
 
 ### Best-available FOIArchive production path
 

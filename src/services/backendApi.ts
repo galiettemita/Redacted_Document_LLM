@@ -415,14 +415,11 @@ export interface PassageEvaluationResult {
   status: 'queued' | 'running' | 'complete' | 'failed'
   mode: 'provisional' | 'two-judge'
   stage: string
-  closed_book: string | null
-  with_archive: string | null
   votes: {
-    arm: 'closed-book' | 'archive-assisted'
     model: string
     label: 'same' | 'partial' | 'different'
   }[]
-  outcome: string | null
+  outcome: 'provisional' | 'correct' | 'not_correct' | null
   error: string | null
 }
 

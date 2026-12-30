@@ -55,9 +55,7 @@ def analyze_passage(job_id: str) -> None:
 
 @dramatiq.actor(max_retries=0)
 def evaluate_passage(job_id: str, run_id: str) -> None:
-    execute_evaluation(
-        _settings, _database, _evaluation_store, UUID(job_id), UUID(run_id), _runtime_provider.get,
-    )
+    execute_evaluation(_settings, _database, _evaluation_store, UUID(job_id), UUID(run_id))
 
 
 def _last_attempt() -> bool:
