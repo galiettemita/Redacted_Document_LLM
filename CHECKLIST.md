@@ -55,6 +55,7 @@
 - [x] Hide the remaining-predictions button when all prepared passages have predictions.
 - [x] Match uploaded ground truth once per document revision, using the visible page and box surroundings. Show extracted text, partial coverage, and review states before predictions finish. Verify the live 17-page comparison and OCR on a fully revealed scanned pair.
 - [x] Pilot GPT-6 Astra vision on the 17-page reference. Recover the docket and short numeric text, use both page crops to exclude a neighboring letter, and flag the ambiguous citation for review. Keep the experiment outside the website.
+- [x] Test projected black-ink contours on all 61 unresolved passages in the saved 17-page pair and compare Astra transcriptions with the underlying scans. Preserve the baseline predictions and record the unresolved alignment and contour counts.
 - [ ] Run the first live two-judge evaluation on a human-verified PDF pair with both provider keys.
 
 ## Real retrieval-assisted backend
