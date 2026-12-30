@@ -173,6 +173,37 @@ def test_expected_staged_basis_caps_a_37_passage_document_at_18(
     assert len(dispatcher.job_ids) == 18
 
 
+def test_default_staged_run_reuses_completed_and_queues_all_37_passages(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    dispatcher = RecordingDispatcher()
+    app, document, first, second = _staged_app(
+        tmp_path, monkeypatch, dispatcher=dispatcher, limit=None,
+    )
+    passages = [
+        first, second,
+        *[_add_prepared_passage(app, document.id, monkeypatch, index) for index in range(3, 38)],
+    ]
+    original = _schedule(app, first.id, first.revision, "previously-scheduled")
+    with app.state.database.session_factory() as session, session.begin():
+        job = session.get(AnalysisJob, original["id"])
+        assert job is not None
+        job.status = "complete"
+        job.stage = "complete"
+    dispatcher.job_ids.clear()
+
+    response = _schedule_staged_document(app, document.id, "all-eligible")
+
+    assert response.status_code == 202
+    result = response.json()
+    assert result["deferred_passage_ids"] == []
+    assert {job["passage_id"] for job in result["accepted_jobs"]} == {str(p.id) for p in passages}
+    assert original["id"] in {job["id"] for job in result["accepted_jobs"] if job["status"] == "complete"}
+    assert {str(job_id) for job_id in dispatcher.job_ids} == {
+        job["id"] for job in result["accepted_jobs"] if job["status"] == "queued"
+    }
+
+
 def test_expected_staged_basis_rejects_a_readiness_upgrade_before_dispatch(
     tmp_path: Path,
     monkeypatch,
@@ -636,6 +667,7 @@ def test_staged_recovery_blocks_retry_until_the_failed_spend_cap_is_raised(
             document.id,
             Decimal("20.00"),
         )
+        assert repository.staged_prediction_retryable(document.id, None)
 
     response = asyncio.run(
         request(
@@ -1688,7 +1720,7 @@ def _staged_app(
     monkeypatch,
     *,
     dispatcher: RecordingDispatcher,
-    limit: int = 1,
+    limit: int | None = 1,
     fraction: str = "1.0",
     allow_model_only_calls: bool = False,
 ):
@@ -1720,7 +1752,7 @@ def _staged_app(
             "allow_paper_exact_calls": False,
             "staged_bm25_spend_cap_usd": "10.00",
             "bm25_stage_target_fraction": fraction,
-            "bm25_stage_max_predictions_per_document": limit,
+            **({"bm25_stage_max_predictions_per_document": limit} if limit is not None else {}),
         },
     )
     with app.state.database.session_factory() as session, session.begin():

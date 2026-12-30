@@ -759,6 +759,12 @@ export function DocumentWorkspace({
   ).size
   const hasStagedDocumentPrediction = stagedPredictionCount > 0
   const hasRemainingStagedPrediction = stagedPredictionCount < stagedPredictionTarget
+  const showStagedProgress = contextStatus === 'ready'
+    && stagedDocumentPredictionReady
+    && hasStagedDocumentPrediction
+    && analysisScheduleStatus === 'idle'
+  const stagedRunComplete = showStagedProgress
+    && stagedPredictionCount === contextQueryReadyPassageCount
   const hasFullDocumentPrediction = fullDocumentPredictionBasis !== null
     && predictions.some(
       (prediction) => prediction.predictionBasis === fullDocumentPredictionBasis,
@@ -969,7 +975,7 @@ export function DocumentWorkspace({
           >
             {document.mode === 'uploaded' ? (
               <div className="uploaded-document-note">
-                <h3>{predictionStatusTitle(
+                <h3>{stagedRunComplete ? 'Predictions complete' : predictionStatusTitle(
                   backendDocument,
                   passageSaveStatus,
                   contextStatus,
@@ -977,7 +983,9 @@ export function DocumentWorkspace({
                   analysisScheduleStatus,
                   passages.length,
                 )}</h3>
-                <p>{contextStatus === 'ready'
+                <p>{showStagedProgress
+                  ? `${stagedPredictionCount} of ${contextQueryReadyPassageCount} prepared passages have predictions.`
+                  : contextStatus === 'ready'
                   && documentPredictionBasis !== null
                   && contextQueryReadyPassageCount < passages.length
                   ? `${contextQueryReadyPassageCount} of ${passages.length} hidden passages ${contextQueryReadyPassageCount === 1 ? 'is' : 'are'} ready to predict.`
@@ -1096,12 +1104,13 @@ export function stagedDocumentTarget(
   policy: BackendReadiness['staged_document_prediction_policy'],
 ): number {
   const fraction = policy.target_fraction.trim().match(/^(\d+)(?:\.(\d+))?$/)
+  const maximum = policy.max_predictions_per_document ?? passageCount
   if (
     !Number.isInteger(passageCount)
     || passageCount <= 0
     || !fraction
-    || !Number.isInteger(policy.max_predictions_per_document)
-    || policy.max_predictions_per_document < 1
+    || !Number.isInteger(maximum)
+    || maximum < 1
   ) return 0
   const fractionalDigits = fraction[2] ?? ''
   const denominator = 10n ** BigInt(fractionalDigits.length)
@@ -1111,7 +1120,7 @@ export function stagedDocumentTarget(
     (BigInt(passageCount) * numerator + denominator - 1n) / denominator,
   )
   return Math.min(
-    policy.max_predictions_per_document,
+    maximum,
     Math.max(1, proportional),
   )
 }

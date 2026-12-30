@@ -22,7 +22,7 @@ export interface BackendReadiness {
   prediction_bases: Record<PredictionBasis, PredictionBasisReadiness>
   staged_document_prediction_policy: {
     target_fraction: string
-    max_predictions_per_document: number
+    max_predictions_per_document: number | null
   }
   strongest_ready_basis: PredictionBasis | null
 }

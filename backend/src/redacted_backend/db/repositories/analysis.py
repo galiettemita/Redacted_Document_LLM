@@ -336,7 +336,7 @@ class AnalysisJobRepository:
         current_cap_usd: Decimal | None,
     ) -> bool:
         if current_cap_usd is None:
-            return False
+            return True
         current_cap_microusd = int(current_cap_usd * Decimal("1000000"))
         failures = self._session.scalars(
             select(AnalysisJob)

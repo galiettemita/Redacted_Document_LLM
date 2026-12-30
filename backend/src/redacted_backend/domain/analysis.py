@@ -90,20 +90,20 @@ class AnalysisEventRecord(BaseModel):
 def staged_document_prediction_limit(
     passage_count: int,
     target_fraction: Decimal,
-    maximum: int,
+    maximum: int | None,
 ) -> int:
     if passage_count <= 0:
         return 0
     if target_fraction <= 0 or target_fraction > 1:
         raise ValueError("target_fraction must be greater than zero and at most one")
-    if maximum < 1:
+    if maximum is not None and maximum < 1:
         raise ValueError("maximum must be positive")
     proportional = int(
         (Decimal(passage_count) * target_fraction).to_integral_value(
             rounding=ROUND_CEILING
         )
     )
-    return min(maximum, max(1, proportional))
+    return min(maximum if maximum is not None else passage_count, max(1, proportional))
 
 
 _SPEND_CAP_FAILURE_PREFIX = "spend_cap_microusd="

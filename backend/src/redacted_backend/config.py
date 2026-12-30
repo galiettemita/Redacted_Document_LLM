@@ -42,7 +42,7 @@ class Settings(BaseSettings):
         gt=0,
         le=1,
     )
-    bm25_stage_max_predictions_per_document: int = Field(default=1, ge=1)
+    bm25_stage_max_predictions_per_document: int | None = Field(default=None, ge=1)
     worker_heartbeat_key: str = "redacted:analysis-worker:heartbeat"
     worker_heartbeat_ttl_seconds: int = 30
     document_storage_root: Path = Path("/var/lib/redacted/documents")
@@ -87,3 +87,10 @@ class Settings(BaseSettings):
     @property
     def effective_provider_spend_cap_usd(self) -> Decimal | None:
         return self.provider_spend_cap_usd or self.staged_bm25_spend_cap_usd
+
+    @property
+    def has_staged_passage_limit(self) -> bool:
+        return (
+            self.bm25_stage_target_fraction < 1
+            or self.bm25_stage_max_predictions_per_document is not None
+        )

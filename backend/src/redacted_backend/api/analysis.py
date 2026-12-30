@@ -330,6 +330,7 @@ def create_analysis_router(
                         prediction_basis
                         == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
                         and not blockers
+                        and settings.has_staged_passage_limit
                     ):
                         limit_blocker = repository.staged_prediction_blocker(
                             document_id=document_id,
@@ -411,7 +412,7 @@ def create_analysis_router(
             )
             staged_prediction_retryable = repository.staged_prediction_retryable(
                 document_id,
-                settings.staged_bm25_spend_cap_usd,
+                settings.effective_provider_spend_cap_usd,
             )
         if prediction_basis is None:
             for job in jobs:
@@ -508,6 +509,7 @@ def create_analysis_router(
                     prediction_basis
                     == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1
                     and not blockers
+                    and settings.has_staged_passage_limit
                 ):
                     staged_limit = staged_document_prediction_limit(
                         repository.prepared_staged_passage_count(

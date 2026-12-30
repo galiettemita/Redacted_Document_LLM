@@ -55,7 +55,8 @@ def _last_attempt() -> bool:
 
 
 def _fail(job_id: str, code: str, detail: str) -> None:
-    if code == "spend_cap_exceeded" and _settings.staged_bm25_spend_cap_usd:
-        detail = spend_cap_failure_detail(_settings.staged_bm25_spend_cap_usd)
+    cap = _settings.effective_provider_spend_cap_usd
+    if code == "spend_cap_exceeded" and cap is not None:
+        detail = spend_cap_failure_detail(cap)
     with _database.session_factory() as session, session.begin():
         AnalysisJobRepository(session).fail(job_id, code=code, detail=detail)

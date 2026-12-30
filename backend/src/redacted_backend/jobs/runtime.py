@@ -68,10 +68,10 @@ def build_analysis_orchestrator(
         database = Database.connect(settings.database_url)
     scientific = ScientificConfig()
     _require_basis_approval(settings, prediction_basis)
-    spend_cap = settings.effective_provider_spend_cap_usd
-    if spend_cap is None:
-        raise RuntimeError("Analysis worker provider spending cap is not configured")
-    spend_budget = ProviderSpendBudget(database, cap_usd=spend_cap)
+    spend_budget = ProviderSpendBudget(
+        database,
+        cap_usd=settings.effective_provider_spend_cap_usd,
+    )
     gateway = OpenAIGateway(
         transport=OpenAIHttpTransport(
             settings.openai_api_key.get_secret_value(),

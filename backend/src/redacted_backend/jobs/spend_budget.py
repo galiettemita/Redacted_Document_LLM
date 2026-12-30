@@ -20,9 +20,9 @@ class SpendBudgetError(ValueError):
 
 
 class ProviderSpendBudget:
-    def __init__(self, database: Database, *, cap_usd: Decimal) -> None:
+    def __init__(self, database: Database, *, cap_usd: Decimal | None) -> None:
         self.database = database
-        self.cap_microusd = _microusd(cap_usd)
+        self.cap_microusd = _microusd(cap_usd) if cap_usd is not None else None
 
     @staticmethod
     def claim_id(scope: str, idempotency_key: str) -> str:
@@ -80,7 +80,10 @@ class ProviderSpendBudget:
                     maximum=maximum,
                 )
                 return False
-            if ledger.committed_microusd + maximum > self.cap_microusd:
+            if (
+                self.cap_microusd is not None
+                and ledger.committed_microusd + maximum > self.cap_microusd
+            ):
                 raise SpendBudgetError(
                     "spend_cap_exceeded",
                     "The provider spending ceiling has been reached",

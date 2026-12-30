@@ -771,7 +771,7 @@ describe('DocumentWorkspace', () => {
       ...stagedReadiness,
       staged_document_prediction_policy: {
         target_fraction: '1.0',
-        max_predictions_per_document: 18,
+        max_predictions_per_document: null,
       },
     }
     const jobs = [savedPassage, detectedSecondPassage].map((passage) => ({
@@ -821,6 +821,7 @@ describe('DocumentWorkspace', () => {
     fireEvent.click(stagedButton)
 
     expect(await screen.findByText('Staged batch prediction 2.')).toBeInTheDocument()
+    expect(await screen.findByText('2 of 2 prepared passages have predictions.')).toBeInTheDocument()
     expect(scheduleDocumentAnalysis).toHaveBeenCalledWith(
       uploadedDocument.backendDocumentId,
       expect.objectContaining({
@@ -2357,6 +2358,13 @@ describe('DocumentWorkspace', () => {
 })
 
 describe('stagedDocumentTarget', () => {
+  it('makes every passage eligible when there is no rollout maximum', () => {
+    expect(stagedDocumentTarget(341, {
+      target_fraction: '1.0',
+      max_predictions_per_document: null,
+    })).toBe(341)
+  })
+
   it('uses exact decimal ceiling arithmetic', () => {
     expect(stagedDocumentTarget(25, {
       target_fraction: '0.28',

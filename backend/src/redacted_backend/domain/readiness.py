@@ -42,7 +42,7 @@ class StagedDocumentPredictionPolicy(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     target_fraction: Decimal
-    max_predictions_per_document: int
+    max_predictions_per_document: int | None
 
 
 class ReadinessResponse(BaseModel):

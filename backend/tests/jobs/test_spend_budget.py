@@ -53,6 +53,24 @@ def test_budget_reserves_atomically_replays_and_rejects_cap_exhaustion(
     assert claims[0].state == "claimed"
 
 
+def test_uncapped_budget_keeps_the_ledger_and_blocks_duplicate_attempts(tmp_path: Path) -> None:
+    app, _, _ = create_test_app_and_passage(tmp_path)
+    database = app.state.database
+    limited = StagedSpendBudget(database, cap_usd=Decimal("100.00"))
+    assert limited.reserve("prediction:old", "old", "a" * 64, 100.00)
+
+    uncapped = StagedSpendBudget(database, cap_usd=None)
+    assert uncapped.reserve("prediction:new", "new", "b" * 64, 5.00)
+    assert not uncapped.reserve("prediction:new", "new", "b" * 64, 5.00)
+    uncapped.settle("prediction:new", "new", "b" * 64, 2.00)
+
+    with database.session_factory() as session:
+        ledger = session.get(StagedSpendLedger, "best_available_foiarchive_bm25_v1")
+        assert ledger is not None
+        assert ledger.committed_microusd == 102_000_000
+        assert ledger.actual_microusd == 2_000_000
+
+
 def test_completed_settlement_releases_only_unused_maximum(
     tmp_path: Path,
 ) -> None:

@@ -4,7 +4,6 @@ import asyncio
 import hashlib
 import re
 from collections.abc import Sequence
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -71,7 +70,7 @@ class FakeTwoStageProviderTransport:
         number = len(self.create_requests)
         text = (
             "specific actors paris 1960 meeting"
-            if number == 1
+            if number % 2 == 1
             else "The missing passage identifies the responsible officials."
         )
         return ProviderHttpResponse(
@@ -198,7 +197,6 @@ def test_upload_to_staged_sse_runs_two_bm25_lists_and_settles_spend(
             openai_api_key="injected-fake-key",
             allow_paid_model_calls=True,
             allow_staged_bm25_calls=True,
-            staged_bm25_spend_cap_usd="10.00",
         ),
         analysis_dispatcher=dispatcher,
     )
@@ -234,9 +232,8 @@ def test_upload_to_staged_sse_runs_two_bm25_lists_and_settles_spend(
     first = _schedule(app, passages[0], "staged-first")
     second = _schedule(app, passages[1], "staged-second")
     assert first["status"] == "queued"
-    assert second["status"] == "blocked"
-    assert second["blockers"][0]["component"] == "staged_prediction_limit"
-    assert dispatcher.job_ids == [UUID(first["id"])]
+    assert second["status"] == "queued"
+    assert dispatcher.job_ids == [UUID(first["id"]), UUID(second["id"])]
 
     scientific = ScientificConfig(top_chunks_per_list=3, top_documents=3)
     chunks = [
@@ -270,33 +267,37 @@ def test_upload_to_staged_sse_runs_two_bm25_lists_and_settles_spend(
     )
     bm25.build(chunks, corpus)
     provider = FakeTwoStageProviderTransport()
-    AnalysisOrchestrator(
+    orchestrator = AnalysisOrchestrator(
         database=app.state.database,
         model=OpenAIGateway(
             transport=provider,
             store=AnalysisGenerationStore(app.state.database),
             spend_budget=StagedSpendBudget(
                 app.state.database,
-                cap_usd=Decimal("10.00"),
+                cap_usd=None,
             ),
             scientific=scientific,
         ),
         retrieval=Bm25RetrievalService(bm25=bm25, scientific=scientific),
         prediction_basis=PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1,
         scientific=scientific,
-    ).run(first["id"])
+    )
+    for job in (first, second):
+        orchestrator.run(job["id"])
 
     events = asyncio.run(request(app, "GET", f"/v1/documents/{document_id}/events"))
     assert events.status_code == 200
-    assert "event: passage.prediction" in events.text
+    assert events.text.count("event: passage.prediction") == 2
     assert "The missing passage identifies the responsible officials." in events.text
     assert "specific actors paris 1960 meeting" not in events.text
-    assert len(provider.count_requests) == 2
+    assert len(provider.count_requests) == 4
     assert [key for _request, key in provider.create_requests] == [
         f"{first['id']}:query",
         f"{first['id']}:prediction",
+        f"{second['id']}:query",
+        f"{second['id']}:prediction",
     ]
-    assert len(bm25_transport.searches) == 2
+    assert len(bm25_transport.searches) == 4
     assert bm25_transport.searches[0] != bm25_transport.searches[1]
 
     with app.state.database.session_factory() as session:
@@ -319,7 +320,7 @@ def test_upload_to_staged_sse_runs_two_bm25_lists_and_settles_spend(
     assert ledger is not None
     assert ledger.committed_microusd == ledger.actual_microusd
     assert ledger.actual_microusd > 0
-    assert len(claims) == 2
+    assert len(claims) == 4
     assert all(claim.state == "settled" for claim in claims)
 
 

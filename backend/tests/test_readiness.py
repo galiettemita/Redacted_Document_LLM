@@ -401,8 +401,7 @@ def test_staged_basis_requires_its_own_approval_cap_and_priority() -> None:
         staged_bm25_corpus=ready,
         best_available_corpus=unavailable,
     )[PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1]
-    assert missing_cap.operational is False
-    assert missing_cap.detail == "spend cap: not configured"
+    assert missing_cap.ready is True
 
     unapproved = readiness_api.resolve_prediction_basis_readiness(
         settings.model_copy(update={"allow_staged_bm25_calls": False}),
@@ -417,7 +416,7 @@ def test_staged_basis_requires_its_own_approval_cap_and_priority() -> None:
     assert unapproved.ready is False
 
 
-def test_every_prediction_basis_fails_closed_without_a_provider_spend_cap() -> None:
+def test_every_approved_prediction_basis_can_run_without_a_provider_spend_cap() -> None:
     ready = ComponentReadiness(ready=True, detail="ready")
     settings = Settings(
         openai_api_key="secret",
@@ -439,8 +438,7 @@ def test_every_prediction_basis_fails_closed_without_a_provider_spend_cap() -> N
         best_available_corpus=ready,
     )
 
-    assert all(not status.operational for status in bases.values())
-    assert all(status.detail == "spend cap: not configured" for status in bases.values())
+    assert all(status.ready for status in bases.values())
 
 
 def test_staged_bm25_readiness_needs_only_verified_corpus_and_bm25(

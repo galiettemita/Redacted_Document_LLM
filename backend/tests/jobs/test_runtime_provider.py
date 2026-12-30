@@ -148,7 +148,6 @@ def test_model_only_runtime_requires_no_retrieval_configuration(tmp_path) -> Non
         openai_api_key="secret",
         allow_paid_model_calls=True,
         allow_model_only_calls=True,
-        provider_spend_cap_usd="10.00",
     )
 
     runtime = build_analysis_orchestrator(
@@ -160,27 +159,30 @@ def test_model_only_runtime_requires_no_retrieval_configuration(tmp_path) -> Non
     assert runtime.retrieval is None
     assert isinstance(runtime.model, OpenAIGateway)
     assert runtime.model.spend_budget is not None
+    assert runtime.model.spend_budget.cap_microusd is None
 
 
 @pytest.mark.parametrize(
-    ("basis", "approval"),
+    ("basis", "approval", "missing"),
     [
-        (PredictionBasis.MODEL_ONLY_V1, "allow_model_only_calls"),
         (
             PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1,
             "allow_staged_bm25_calls",
+            "staged corpus or BM25 manifest",
         ),
         (
             PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_V1,
             "allow_best_available_calls",
+            "best-available corpus manifest",
         ),
-        (PredictionBasis.PAPER_EXACT_V1, "allow_paper_exact_calls"),
+        (PredictionBasis.PAPER_EXACT_V1, "allow_paper_exact_calls", "OpenSearch is not configured"),
     ],
 )
-def test_every_paid_runtime_requires_the_shared_provider_cap(
+def test_uncapped_retrieval_runtimes_still_require_their_retrieval_dependencies(
     tmp_path,
     basis: PredictionBasis,
     approval: str,
+    missing: str,
 ) -> None:
     database = Database.connect(f"sqlite+pysqlite:///{tmp_path / 'cap.db'}")
     settings = Settings(
@@ -191,7 +193,7 @@ def test_every_paid_runtime_requires_the_shared_provider_cap(
         **{approval: True},
     )
 
-    with pytest.raises(RuntimeError, match="provider spending cap is not configured"):
+    with pytest.raises(RuntimeError, match=missing):
         build_analysis_orchestrator(settings, basis, database=database)
 
 
@@ -228,7 +230,7 @@ def test_runtime_keeps_each_basis_fail_closed(tmp_path) -> None:
             PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1,
             database=database,
         )
-    with pytest.raises(RuntimeError, match="provider spending cap is not configured"):
+    with pytest.raises(RuntimeError, match="staged corpus or BM25 manifest"):
         build_analysis_orchestrator(
             Settings(
                 **base,
