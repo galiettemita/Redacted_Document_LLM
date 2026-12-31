@@ -54,6 +54,7 @@ class PageWords(BaseModel):
     page_number: int = Field(ge=1)
     width_points: float = Field(gt=0)
     height_points: float = Field(gt=0)
+    raster_with_ocr_only: bool = False
     extraction_source: ExtractionSource
     words: list[PageWord]
 

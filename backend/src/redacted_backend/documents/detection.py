@@ -129,12 +129,17 @@ def group_detected_passages(
         f"page {page_number}: mask_discovery_missing" for page_number in missing_pages
     )
 
+    raster_ocr_pages = {page.page_number for page in pages if page.raster_with_ocr_only}
     grouped_by_page: dict[int, list[DetectedPassage]] = defaultdict(list)
     for page_number in sorted(discoveries_by_page):
         masks = [
             candidate
             for candidate in discoveries_by_page[page_number].masks
             if candidate.confirmed and candidate.kind != MaskKind.MANUAL
+            # On an image-only page the invisible OCR can be misregistered.
+            # Retain concealment masks downstream, but a blank OCR word alone
+            # cannot establish an independent clickable passage.
+            and not (page_number in raster_ocr_pages and candidate.id.startswith("auto-white-covered-"))
         ]
         grouped_by_page[page_number] = _group_page_masks(
             masks,

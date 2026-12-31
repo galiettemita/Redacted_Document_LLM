@@ -141,59 +141,54 @@ def _outlined_white_masks(
     height, width = gray.shape
     # Empty cells in forms can also have four sides. Require a release
     # marking beside the outline before making it a prediction target.
-    code = re.compile(r"(?:NR|\(?b\)?\(?[1-9]\)?|[)X(]\(?[1-9]\))", re.I)
+    code = re.compile(r"(?:NR|\(?b\)?\(?[1-9]\)?|[)X(]\(?[1-9]\))", re.IGNORECASE)
     labels = [
-        (word.x, word.y + word.height / 2)
+        (word.x, word.y + word.height / 2, word.height / 2)
         for word in words
         if code.fullmatch(word.text) and (word.x > 0.83 or word.x < 0.16)
     ]
-    checked_margin = False
+    # Release codes can also be printed directly beside an outline in a column.
+    nearby_codes = [
+        word
+        for word in words
+        if re.fullmatch(r"\(b\)\([1-9]\)", word.text, re.IGNORECASE)
+    ]
     ink = np.uint8(gray < 242) * 255
     closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
-    _, components, stats, _ = cv2.connectedComponentsWithStats(
-        255 - closed, connectivity=4
-    )
     masks = []
-    for index, (x, y, w, h, area) in enumerate(stats[1:].tolist(), 1):
+    checked_margin = False
+    checked_repeats = False
+    for index, x, y, w, h, bands in _outline_regions(gray, closed):
+        bounds = (x, y, w, h)
         if (
-            x == 0
-            or y == 0
-            or x + w == width
-            or y + h == height
-            or w < width * 0.018
-            or h < height * 0.006
-            or area < w * h * 0.30
+            not _has_outline_label(bounds, gray.shape, labels, nearby_codes)
+            and not checked_margin
         ):
-            continue
-        bands = _outline_bands(components[y : y + h, x : x + w] == index, area, height)
-        if not bands:
-            continue
-
-        def beside(label):
-            lx, ly = label
-            return y - h * 0.10 <= ly * height <= y + h * 1.10 and (
-                lx * width >= x + w - 2 or lx * width < x
-            )
-
-        if not any(map(beside, labels)) and not checked_margin:
             checked_margin = True
-            # Some scans have a noisy embedded text layer in the margin.
-            # Read the narrow printed label column only once per page.
             margin_x = int(0.88 * width)
             data = _read_margin(gray, margin_x)
             for i, token in enumerate(data["text"]):
-                if code.fullmatch(token.strip()):
+                if code.fullmatch(token.strip(" ‘’")):
                     labels.append(_margin_position(data, i, margin_x, width, height))
 
-            # A shaded frame sometimes joins the N at the start of NR.
-            # Confirm the letters in a tighter crop before accepting that reading.
-            if any(re.fullmatch(r".{1,2}NR", token.strip(), re.I) for token in data["text"]):
+            if any(
+                re.fullmatch(r".{1,2}NR", token.strip(), re.IGNORECASE)
+                for token in data["text"]
+            ):
                 outer_x = (margin_x + width) // 2
                 outer = _read_margin(gray, outer_x)
                 for i, token in enumerate(outer["text"]):
                     if token.strip().upper() == "NR":
-                        labels.append(_margin_position(outer, i, outer_x, width, height))
-        if not any(map(beside, labels)):
+                        labels.append(
+                            _margin_position(outer, i, outer_x, width, height)
+                        )
+        if (
+            not _has_outline_label(bounds, gray.shape, labels, nearby_codes)
+            and not checked_repeats
+        ):
+            checked_repeats = True
+            labels.extend(_additional_release_labels(gray, words, code))
+        if not _has_outline_label(bounds, gray.shape, labels, nearby_codes):
             continue
         for part, (lo, top, hi, bottom) in enumerate(bands):
             masks.append(
@@ -214,6 +209,245 @@ def _outlined_white_masks(
     return masks
 
 
+def _has_outline_label(bounds, shape, labels, nearby_codes):
+    x, y, w, h = bounds
+    height, width = shape
+
+    def aligned(lx, ly, half_height):
+        # A margin stamp can interrupt the top corner of the box itself.
+        px, py = lx * width, ly * height
+        tolerance = max(h * 0.10, min(half_height * height, height * 0.01))
+        if y - tolerance <= py <= y + h + tolerance and (px >= x + w - 2 or px < x):
+            return True
+        edge_distance = min(abs(px - x), abs(px - (x + w)))
+        return (
+            edge_distance <= width * 0.075
+            or (w > width * 0.5 and (lx > 0.85 or lx < 0.15))
+        ) and min(abs(py - y), abs(py - (y + h))) <= height * 0.018
+
+    return any(aligned(*pos) for pos in labels) or any(
+        aligned(word.x, word.y + word.height / 2, word.height / 2)
+        and min(
+            abs((word.x + word.width) * width - x),
+            abs(word.x * width - (x + w)),
+        )
+        <= width * 0.04
+        for word in nearby_codes
+    )
+
+
+def _additional_release_labels(gray, words, code):
+    # A hatched frame can obscure one copy of a repeated printed stamp.
+    # Use a legible copy on this page as a template inside the same margin.
+    height, width = gray.shape
+    labels = []
+    stamps = []
+    for word in words:
+        if (word.x > 0.83 or word.x < 0.16) and code.fullmatch(word.text):
+            stamps.append(
+                tuple(
+                    round(n)
+                    for n in (
+                        word.x * width,
+                        word.y * height,
+                        word.width * width,
+                        word.height * height,
+                    )
+                )
+            )
+    for left, right, scale in (
+        (0.0, 0.15, 1),
+        (0.87, 1.0, 1),
+        (0.84, 1.0, 1.5),
+        (0.92, 1.0, 1),
+    ):
+        offset = round(left * width)
+        strip = gray[:, offset : round(right * width)]
+        if strip.size == 0 or np.ptp(strip) < 15:
+            continue
+        if scale != 1:
+            strip = cv2.resize(strip, None, fx=scale, fy=scale)
+        data = _read_margin(strip, 0)
+        tokens = data["text"]
+        for i, token in enumerate(tokens):
+            if token.lower() == "(b)" and i + 1 < len(tokens):
+                gap = data["left"][i + 1] - (data["left"][i] + data["width"][i])
+                dy = abs(data["top"][i + 1] - data["top"][i])
+                if -2 <= gap <= data["height"][i] and dy < data["height"][i] / 2:
+                    token += tokens[i + 1]
+
+            token = token.strip(" ‘’,")
+            if not code.fullmatch(token) and not re.search(
+                r"\(b\)\([1-9]\)$", token, re.IGNORECASE
+            ):
+                continue
+            x, y, w, h = (
+                round(data[key][i] / scale)
+                for key in ("left", "top", "width", "height")
+            )
+            labels.append(
+                ((offset + x) / width, (y + h / 2) / height, h / (2 * height))
+            )
+            stamps.append((offset + x, y, w, h))
+    for x, y, w, h in set(stamps):
+        if not (
+            5 <= h <= height * 0.04
+            and h <= w <= h * 5
+            and x + w <= width
+            and y + h <= height
+        ):
+            continue
+        stamp = gray[y : y + h, x : x + w]
+        if np.std(stamp) < 35:
+            continue
+        # Require a close visual match to the known release marker on this
+        # page. Confining it to the same column excludes body-text matches.
+        radius = 2 * h
+        start = max(0, x - radius)
+        column = gray[:, start : min(width, x + w + radius)]
+        scores = cv2.matchTemplate(column, stamp, cv2.TM_CCOEFF_NORMED)
+        maxima = cv2.dilate(scores, np.ones((h, w), np.uint8))
+        ys, xs = np.where((scores >= 0.84) & (scores == maxima))
+        labels.extend(
+            ((start + px) / width, (py + h / 2) / height, h / (2 * height))
+            for py, px in zip(ys, xs, strict=True)
+        )
+    return set(labels)
+
+
+def _interrupted_rectangles(ink):
+    """Find four supported sides even when a release stamp opens a corner."""
+    height, width = ink.shape
+    lines = cv2.morphologyEx(
+        ink, cv2.MORPH_OPEN, np.ones((1, max(3, round(width * 0.14))), np.uint8)
+    )
+    stats = cv2.connectedComponentsWithStats(lines)[2]
+    rules = sorted(
+        (y + h // 2, x, x + w)
+        for x, y, w, h, _ in stats[1:].tolist()
+        if h <= max(3, height * 0.004)
+    )
+    if len(rules) < 2:
+        return
+    # Cumulative ink per column lets each pair check its vertical sides
+    # without rescanning the page. Use a slim tolerance for a skewed edge.
+    columns = np.uint8(ink != 0)
+    totals = cv2.integral(columns, sdepth=cv2.CV_32S)
+    for i, (top, left1, right1) in enumerate(rules):
+        for bottom, left2, right2 in rules[i + 1 :]:
+            h = bottom - top
+            if (
+                h < 0.08 * height
+                or max(abs(left1 - left2), abs(right1 - right2)) > 0.14 * width
+            ):
+                continue
+            profile = np.diff(totals[bottom] - totals[top])
+
+            left = _vertical_edge(profile, h, left1, left2, 1)
+            right = _vertical_edge(profile, h, right1, right2, -1)
+            if left is None or right is None or right - left < width * 0.14:
+                continue
+            w = right - left
+            if (
+                min(
+                    min(right, r1) - max(left, l1)
+                    for l1, r1 in [(left1, right1), (left2, right2)]
+                )
+                < w * 0.72
+            ):
+                continue
+            # Reject enclosing frames and combinations of adjacent boxes.
+            inside = ink[top + 3 : bottom - 2, left + 3 : right - 2]
+            if inside.size == 0 or np.count_nonzero(inside) > 0.006 * inside.size:
+                continue
+            if (
+                np.any(inside, axis=0).mean() > 0.75
+                or np.any(inside, axis=1).mean() > 0.8
+            ):
+                continue
+            yield top, left, w, h
+
+
+def _vertical_edge(profile, h, end1, end2, direction):
+    width = len(profile)
+    first = max(1, min(end1, end2) - round(width * 0.028))
+    last = min(width - 1, max(end1, end2) + round(width * 0.028))
+    offsets = np.arange(first, last)
+    baseline = np.clip(offsets + direction * 4, 0, width - 1)
+    valid = offsets[(profile[offsets] >= 0.72 * h) & (profile[baseline] < 0.08 * h)]
+    if not valid.size:
+        return None
+    # The inward face of a frame can supply the fourth side.
+    return int(valid[-1] if direction == 1 else valid[0])
+
+
+def _outline_regions(gray: np.ndarray, closed: np.ndarray):
+    accepted = []
+    faint = np.uint8(gray < 250) * 255
+    gap = max(3, round(min(gray.shape) * 0.006) | 1)
+    sealed = cv2.morphologyEx(faint, cv2.MORPH_CLOSE, np.ones((gap, gap), np.uint8))
+    interrupted = (
+        (index, x, y, w, h, [(0, 0, w, h)])
+        for index, (y, x, w, h) in enumerate(_interrupted_rectangles(faint))
+    )
+    for stage, regions in enumerate(
+        (_enclosed_regions(closed), _enclosed_regions(sealed), interrupted)
+    ):
+        for index, x, y, w, h, bands in regions:
+            if stage == 1:
+                # Closing a gap can also close the spaces between letters.
+                # Repaired bands must have room for a genuine blank interior.
+                bands = [
+                    (l, t, r, b) for l, t, r, b in bands if min(r - l, b - t) >= 2 * gap
+                ]
+                if not bands or any(
+                    np.mean(gray[y + t + 2 : y + b - 2, x + l + 2 : x + r - 2] < 180)
+                    > 0.008
+                    for l, t, r, b in bands
+                ):
+                    continue
+            bounds = [(x + l, y + t, x + r, y + b) for l, t, r, b in bands]
+            if stage and any(
+                max(0, min(r, rr) - max(l, ll)) * max(0, min(b, bb) - max(t, tt))
+                > 0.2 * min((r - l) * (b - t), (rr - ll) * (bb - tt))
+                for l, t, r, b in bounds
+                for ll, tt, rr, bb in accepted
+            ):
+                continue
+            yield f"s{stage}-{index}" if stage else index, x, y, w, h, bands
+            accepted.extend(bounds)
+
+
+def _enclosed_regions(closed: np.ndarray):
+    height, width = closed.shape
+    _, components, stats, _ = cv2.connectedComponentsWithStats(
+        255 - closed, connectivity=4
+    )
+    for index, (x, y, w, h, area) in enumerate(stats[1:].tolist(), 1):
+        if (
+            x == 0
+            or y == 0
+            or x + w == width
+            or y + h == height
+            or w < width * 0.018
+            or h < height * 0.006
+            or area < w * h * 0.30
+        ):
+            continue
+        region = components[y : y + h, x : x + w] == index
+        bands = _outline_bands(region, area, height)
+        if not bands and w > width * 0.06 and h > height * 0.02 and area < 0.90 * w * h:
+            # A U-shaped cutout can have two disjoint spans in one row.
+            # Vertical strips preserve both arms and leave the middle clickable
+            # only when it is genuinely covered.
+            bands = [
+                (top, lo, bottom, hi)
+                for lo, top, hi, bottom in _outline_bands(region.T, area, width)
+            ]
+        if bands:
+            yield index, x, y, w, h, bands
+
+
 def _read_margin(gray: np.ndarray, x: int) -> dict:
     try:
         return pytesseract.image_to_data(
@@ -227,6 +461,7 @@ def _margin_position(data, index, x, width, height):
     return (
         (x + data["left"][index]) / width,
         (data["top"][index] + data["height"][index] / 2) / height,
+        data["height"][index] / (2 * height),
     )
 
 

@@ -53,6 +53,7 @@ def extract_visible_words(
                         page_number=page_index + 1,
                         width_points=pdf_page.rect.width,
                         height_points=pdf_page.rect.height,
+                        raster_with_ocr_only=_raster_with_ocr_only(pdf_page),
                         extraction_source="embedded",
                         words=embedded,
                     )
@@ -77,6 +78,7 @@ def extract_visible_words(
                     page_number=page_index + 1,
                     width_points=pdf_page.rect.width,
                     height_points=pdf_page.rect.height,
+                    raster_with_ocr_only=use_embedded and _raster_with_ocr_only(pdf_page),
                     extraction_source="embedded" if use_embedded else "ocr",
                     words=embedded if use_embedded else ocr_words,
                 )
@@ -84,6 +86,13 @@ def extract_visible_words(
         return pages
     finally:
         document.close()
+
+
+def _raster_with_ocr_only(page: pymupdf.Page) -> bool:
+    # Exactly one painted image and invisible text. No later PDF overlay
+    # could have painted over a visible word from this text layer.
+    operations = [kind for kind, _ in page.get_bboxlog()]
+    return operations.count("fill-image") == 1 and set(operations) == {"fill-image", "ignore-text"}
 
 
 def _has_page_scan(page: pymupdf.Page) -> bool:

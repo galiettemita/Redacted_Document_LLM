@@ -332,3 +332,5 @@
 - [x] Corrected the August 4 CIB passage geometry on the running site. The scan now has three outlined passages on each page. Checked the cover title and seal, both clickable parts of a stepped passage, and its matching prediction card in Chrome. Exercised six real bulletins plus document, API and workspace regressions. Faint, unmarked or broken outlines can still require manual review.
 
 - [x] Recognize NR beside an outlined white redaction. Verified the July 5 CIB page-two box on the live site and tested ordinary blank fields and NR occurring in the body.
+
+- [x] Audited irregular box detection across ten screened bulletin releases (52 pages). Found 86/86 marked redactions, up from 57, and zero false hits across 45 marked exclusions, down from eight. Verified both arms of a forked box and all four selectable pieces on the running site. Added reusable scan checks and tests across different layouts, page sizes and orientations. See [the per-release audit](docs/corpus/scan-shape-audit.md).
