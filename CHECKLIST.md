@@ -334,3 +334,5 @@
 - [x] Recognize NR beside an outlined white redaction. Verified the July 5 CIB page-two box on the live site and tested ordinary blank fields and NR occurring in the body.
 
 - [x] Audited irregular box detection across ten screened bulletin releases (52 pages). Found 86/86 marked redactions, up from 57, and zero false hits across 45 marked exclusions, down from eight. Verified both arms of a forked box and all four selectable pieces on the running site. Added reusable scan checks and tests across different layouts, page sizes and orientations. See [the per-release audit](docs/corpus/scan-shape-audit.md).
+
+- [x] Repeated the detector audit on ten additional CIA bulletin releases (43 pages). Screened their dates, identifiers and 296 sampled body phrases against the active retrieval library. Seven releases share wording with other reports. Verified all 56 marked redactions and 53 exclusions in this batch, retained all 131 checks from the original batch, and exercised clickable masks from both batches on the running site. [Second audit and PDF links](docs/corpus/scan-shape-audit.md#second-audit)
