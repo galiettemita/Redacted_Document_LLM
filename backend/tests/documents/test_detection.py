@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from redacted_backend.documents.detection import (
     detect_passages,
@@ -307,3 +308,18 @@ def test_cib_cover_graphics_and_stepped_white_exemptions():
         assert len(hit(2, .71, upper)) == 1
         assert hit(2, .71, upper) == hit(2, .26, lower)
         assert not hit(2, .71, lower)  # Visible continuation after the step.
+
+
+def test_july_5_cib_nr_outline_with_real_margin_ocr():
+    import shutil
+    from pathlib import Path
+
+    if not shutil.which("tesseract"):
+        pytest.skip("requires real margin OCR")
+    pdf = Path(__file__).parents[1] / "fixtures/pdfs/cib-1961-07-05.pdf"
+    targets = detect_passages(pdf).passages
+    assert any(
+        p.page_number == 2 and r.x < .06 and r.y < .12
+        and r.x + r.width > .86 and .31 < r.y + r.height < .34
+        for p in targets for r in p.rects
+    )

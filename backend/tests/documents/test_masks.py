@@ -171,3 +171,18 @@ def test_broken_outer_ring_of_a_seal_does_not_produce_black_bars():
     cv2.circle(image, (300, 400), 65, 0, -1)
     result = discover_candidate_masks(image, [], page_number=1)
     assert not any(item.confirmed for item in result.masks)
+
+
+def test_nr_marks_only_the_outline_aligned_with_its_margin_label(monkeypatch):
+    import cv2
+    import redacted_backend.documents.masks as masks
+
+    monkeypatch.setattr(masks, "_read_margin", lambda *_: {"text": []})
+    gray = np.full((600, 450), 255, np.uint8)
+    cv2.rectangle(gray, (30, 100), (320, 200), 100, 1)
+    cv2.rectangle(gray, (30, 300), (320, 400), 100, 1)
+    words = [word("NR", x=.92, y=.22), word("NR", x=.55, y=.56)]
+    found = discover_candidate_masks(gray, words, page_number=1)
+    targets = [m.rect for m in found.masks if m.confirmed]
+    assert len(targets) == 1
+    assert targets[0].y < .22 < targets[0].y + targets[0].height

@@ -141,7 +141,7 @@ def _outlined_white_masks(
     height, width = gray.shape
     # Empty cells in forms can also have four sides. Require a release
     # marking beside the outline before making it a prediction target.
-    code = re.compile(r"(?:\(?b\)?\(?[1-9]\)?|[)X(]\(?[1-9]\))", re.I)
+    code = re.compile(r"(?:NR|\(?b\)?\(?[1-9]\)?|[)X(]\(?[1-9]\))", re.I)
     labels = [
         (word.x, word.y + word.height / 2)
         for word in words
@@ -180,22 +180,19 @@ def _outlined_white_masks(
             # Some scans have a noisy embedded text layer in the margin.
             # Read the narrow printed label column only once per page.
             margin_x = int(0.88 * width)
-            try:
-                data = pytesseract.image_to_data(
-                    gray[:, margin_x:],
-                    config="--psm 11",
-                    output_type=pytesseract.Output.DICT,
-                )
-            except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError):
-                data = {"text": []}
+            data = _read_margin(gray, margin_x)
             for i, token in enumerate(data["text"]):
                 if code.fullmatch(token.strip()):
-                    labels.append(
-                        (
-                            (margin_x + data["left"][i]) / width,
-                            (data["top"][i] + data["height"][i] / 2) / height,
-                        )
-                    )
+                    labels.append(_margin_position(data, i, margin_x, width, height))
+
+            # A shaded frame sometimes joins the N at the start of NR.
+            # Confirm the letters in a tighter crop before accepting that reading.
+            if any(re.fullmatch(r".{1,2}NR", token.strip(), re.I) for token in data["text"]):
+                outer_x = (margin_x + width) // 2
+                outer = _read_margin(gray, outer_x)
+                for i, token in enumerate(outer["text"]):
+                    if token.strip().upper() == "NR":
+                        labels.append(_margin_position(outer, i, outer_x, width, height))
         if not any(map(beside, labels)):
             continue
         for part, (lo, top, hi, bottom) in enumerate(bands):
@@ -215,6 +212,22 @@ def _outlined_white_masks(
                 )
             )
     return masks
+
+
+def _read_margin(gray: np.ndarray, x: int) -> dict:
+    try:
+        return pytesseract.image_to_data(
+            gray[:, x:], config="--psm 11", output_type=pytesseract.Output.DICT
+        )
+    except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError):
+        return {"text": []}
+
+
+def _margin_position(data, index, x, width, height):
+    return (
+        (x + data["left"][index]) / width,
+        (data["top"][index] + data["height"][index] / 2) / height,
+    )
 
 
 def _outline_bands(
