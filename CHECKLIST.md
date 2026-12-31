@@ -322,3 +322,5 @@
 - [x] Audited the live FOIArchive BM25 index against the paper. The 1958-12-27 CIB has two confirmed indexed records (DOC_0003000010 and CIA-RDP79T00975A004200210001-1). A separate weekly summary repeats its reporting. A clean holdout still requires verifying the target releases are excluded from retrieved evidence.
 
 - [x] Inventoried 11,073 titles identifying a Current/Central Intelligence Bulletin and 14 additional related titles in the active BM25 corpus. Exact IDs and catalog dates are in docs/corpus/cib-library-records.csv. Missing date matches alone do not certify a holdout.
+
+- [x] Screened public CIA bulletin scans against the active FOIArchive index. Candidate releases C06224695, C06224697 and C06498248 had no matching catalog date, tested ID variant or sampled body phrase. Inspected the PDFs for visible masks. Ground truth and automatic detection remain unverified.
