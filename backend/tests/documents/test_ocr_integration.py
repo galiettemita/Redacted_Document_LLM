@@ -87,3 +87,17 @@ def test_real_tesseract_reads_the_public_scanned_fixture() -> None:
     assert pages[0].extraction_source == "ocr"
     assert "VISIBLE" in visible_text
     assert "BULLETIN" in visible_text
+
+
+def test_partially_visible_word_is_clipped_to_page(monkeypatch):
+    from redacted_backend.documents.extract import _embedded_words
+
+    with pymupdf.open() as document:
+        page = document.new_page(width=100, height=100)
+        monkeypatch.setattr(pymupdf.Page, "get_text", lambda *args, **kwargs: [
+            (20, 90, 40, 108, "edge", 0, 0, 0),
+            (20, 105, 40, 120, "outside", 0, 1, 0),
+        ])
+        words = _embedded_words(page, 1)
+    assert [word.text for word in words] == ["edge"]
+    assert words[0].rect.y + words[0].rect.height == 1

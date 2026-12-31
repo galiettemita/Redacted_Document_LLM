@@ -100,16 +100,19 @@ def _embedded_words(page: pymupdf.Page, page_number: int) -> list[PageWord]:
     for raw in page.get_text("words", sort=False):
         x0, y0, x1, y1, text, block_id, line_id, _word_id = raw[:8]
         cleaned = str(text).strip()
-        if not cleaned or x1 <= x0 or y1 <= y0:
+        bounds = (pymupdf.Rect(x0, y0, x1, y1) * page.rotation_matrix) & page.rect
+        if not cleaned or bounds.is_empty:
             continue
+        x = bounds.x0 / page.rect.width
+        y = bounds.y0 / page.rect.height
         words.append(
             PageWord(
                 text=cleaned,
                 page_number=page_number,
-                x=max(0.0, x0 / page.rect.width),
-                y=max(0.0, y0 / page.rect.height),
-                width=min(1.0, (x1 - x0) / page.rect.width),
-                height=min(1.0, (y1 - y0) / page.rect.height),
+                x=x,
+                y=y,
+                width=bounds.x1 / page.rect.width - x,
+                height=bounds.y1 / page.rect.height - y,
                 block_id=int(block_id),
                 line_id=int(line_id),
                 source="embedded",
@@ -117,6 +120,15 @@ def _embedded_words(page: pymupdf.Page, page_number: int) -> list[PageWord]:
             )
         )
     return words
+
+
+def read_image_words(image: Image.Image, page_number: int) -> list[PageWord]:
+    return _normalize_ocr_words(
+        _tesseract_words(image),
+        page_number=page_number,
+        image_width=image.width,
+        image_height=image.height,
+    )
 
 
 def _normalize_ocr_words(

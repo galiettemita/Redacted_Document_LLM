@@ -169,7 +169,8 @@ def test_preparation_never_serializes_text_covered_by_a_confirmed_mask() -> None
     assert "answer" not in serialized.lower()
 
 
-def test_manual_passage_geometry_cannot_supply_visible_date_evidence() -> None:
+def test_manual_passage_geometry_cannot_supply_visible_date_evidence(monkeypatch) -> None:
+    monkeypatch.setattr(preparation_module, "read_image_words", lambda *_: visible_page().words)
     date_target = passage(
         str(TARGET_ID),
         rects=[PassageRect(x=0.11, y=0.07, width=0.14, height=0.05)],
@@ -233,7 +234,9 @@ def test_preparation_converts_processing_failures_to_stable_safe_codes(
 def test_preparation_preserves_safe_visible_example_failure_codes(
     discoveries,
     expected_code: str,
+    monkeypatch,
 ) -> None:
+    monkeypatch.setattr(preparation_module, "read_image_words", lambda *_: [])
     pages = [visible_page()] if expected_code == "mask_coverage_uncertain" else [page()]
 
     with pytest.raises(VisibleContextPreparationError) as error:
@@ -248,3 +251,17 @@ def test_preparation_preserves_safe_visible_example_failure_codes(
         )
 
     assert error.value.code == expected_code
+
+def test_damaged_embedded_date_recovered_from_image(monkeypatch) -> None:
+    damaged = visible_page()
+    damaged.words[1] = damaged.words[1].model_copy(update={"text": "illegible"})
+    recovered = word("1961-07-05", x=0.12, y=0.08).model_copy(update={"source": "ocr"})
+    monkeypatch.setattr(preparation_module, "read_image_words", lambda *_: [recovered])
+    result = prepare_visible_context(
+        Path("scan.pdf"), document_record(), [target_passage()], TARGET_ID,
+        _extractor=lambda _: [damaged],
+        _renderer=lambda _: [np.zeros((100, 100), dtype=np.uint8)],
+        _discoverer=lambda image, words, *, page_number: discovery(page_number),
+    )
+    assert result.date_evidence.value == date(1961, 7, 5)
+    assert result.date_evidence.words == [recovered]

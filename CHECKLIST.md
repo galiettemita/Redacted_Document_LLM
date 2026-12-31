@@ -326,3 +326,5 @@
 - [x] Screened public CIA bulletin scans against the active FOIArchive index. Candidate releases C06224695, C06224697 and C06498248 had no matching catalog date, tested ID variant or sampled body phrase. Inspected the PDFs for visible masks. Ground truth and automatic detection remain unverified.
 
 - [x] Screened additional two-page CIB releases C06224738, C06224740 and C06224743. No inventory date, release-ID or four selected distinctive phrase matches per PDF. Visually checked page-two redactions.
+
+- [x] Fixed out-of-page embedded text coordinates and added a masked image OCR fallback for missing document dates. Verified HTTP 200, 15 prepared passages, July 5, 1961, and one completed archive-assisted prediction on the original failing CIB upload.

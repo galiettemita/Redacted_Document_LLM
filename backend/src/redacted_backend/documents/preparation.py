@@ -14,7 +14,7 @@ from redacted_backend.documents.dates import (
     VisibleDateDetectionError,
     detect_visible_document_date,
 )
-from redacted_backend.documents.extract import extract_visible_words
+from redacted_backend.documents.extract import extract_visible_words, read_image_words
 from redacted_backend.documents.masks import discover_candidate_masks
 from redacted_backend.documents.visible_example import (
     VisibleExampleError,
@@ -111,13 +111,15 @@ def prepare_visible_contexts(
             "The PDF could not be processed safely",
         ) from error
 
+    date_masks = _include_manual_passage_masks(discoveries, passages)
     try:
-        date_evidence = detect_visible_document_date(
-            pages,
-            _include_manual_passage_masks(discoveries, passages),
-        )
+        date_evidence = _read_visible_date(pages, page_images, date_masks)
     except VisibleDateDetectionError as error:
         raise VisibleContextPreparationError(error.code, str(error)) from error
+    except pytesseract.TesseractNotFoundError as error:
+        raise VisibleContextPreparationError("ocr_unavailable", "OCR is unavailable") from error
+    except pytesseract.TesseractError as error:
+        raise VisibleContextPreparationError("pdf_processing_failed", "Date OCR failed") from error
 
     visible_document = VisibleDocument(
         id=document.id,
@@ -146,6 +148,33 @@ def prepare_visible_contexts(
             )
         )
     return prepared
+
+
+def _read_visible_date(
+    pages: list[PageWords], images: list[PageImage], masks: list[MaskDiscovery]
+) -> VisibleDateEvidence:
+    try:
+        return detect_visible_document_date(pages, masks)
+    except VisibleDateDetectionError as error:
+        if error.code != "visible_date_not_found":
+            raise
+
+    # A scan can have a readable printed date and a damaged embedded text layer.
+    # Keep OCR scoped to date evidence and retain the original redaction masks.
+    retry_pages = []
+    for page, image in zip(pages, images, strict=True):
+        if page.extraction_source == "embedded":
+            raster = image if isinstance(image, Image.Image) else Image.fromarray(image)
+            words = read_image_words(raster, page.page_number)
+            page = page.model_copy(update={"words": words})
+        retry_pages.append(page)
+        if page.page_number == 1 and len(pages) > 1:
+            try:
+                return detect_visible_document_date(retry_pages, masks)
+            except VisibleDateDetectionError as error:
+                if error.code != "visible_date_not_found":
+                    raise
+    return detect_visible_document_date(retry_pages, masks)
 
 
 def render_page_images(pdf_path: Path) -> list[Image.Image]:
