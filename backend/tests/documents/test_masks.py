@@ -150,3 +150,24 @@ def test_sparse_blank_page_reports_uncertain_mask_coverage() -> None:
 
     assert result.coverage_confident is False
     assert result.warnings == ["insufficient_visible_content"]
+
+
+def test_unlabeled_form_fields_stay_out_of_predictions(monkeypatch):
+    import cv2
+    import redacted_backend.documents.masks as masks
+
+    monkeypatch.setattr(masks.pytesseract, "image_to_data", lambda *a, **kw: {"text": []})
+    gray = np.full((600, 450), 255, np.uint8)
+    cv2.rectangle(gray, (30, 200), (300, 230), 110, 1)
+    cv2.rectangle(gray, (30, 240), (300, 275), 110, 1)
+    result = discover_candidate_masks(gray, [], page_number=3)
+    assert not any(item.confirmed for item in result.masks)
+
+
+def test_broken_outer_ring_of_a_seal_does_not_produce_black_bars():
+    import cv2
+    image = np.full((800, 600), 255, np.uint8)
+    cv2.ellipse(image, (300, 400), (70, 70), 0, 8, 358, 0, 2)
+    cv2.circle(image, (300, 400), 65, 0, -1)
+    result = discover_candidate_masks(image, [], page_number=1)
+    assert not any(item.confirmed for item in result.masks)

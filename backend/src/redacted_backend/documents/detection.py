@@ -169,9 +169,38 @@ def _group_page_masks(
     masks: list[MaskCandidate],
     words: list[PageWord],
 ) -> list[DetectedPassage]:
+    outlined = defaultdict(list)
+    other = []
+    for mask in masks:
+        if mask.id.startswith("outline-"):
+            outlined[mask.id.rsplit("-", 1)[0]].append(mask)
+        else:
+            other.append(mask)
+    outline_parts = [part.rect for parts in outlined.values() for part in parts]
+    masks = []
+    for mask in other:
+        rect = mask.rect
+        if mask.id.startswith("auto-white-covered-"):
+            # Keep these masks for text concealment. Only promote a plausible
+            # word box to an independent passage.
+            if (
+                rect.height < 0.005
+                or rect.width < 0.003
+                or any(
+                    part.x - 0.003
+                    <= rect.x + rect.width / 2
+                    <= part.x + part.width + 0.003
+                    and part.y - 0.003
+                    <= rect.y + rect.height / 2
+                    <= part.y + part.height + 0.003
+                    for part in outline_parts
+                )
+            ):
+                continue
+        masks.append(mask)
     ordered = sorted(masks, key=lambda item: (item.rect.y, item.rect.x, item.id))
     remaining = set(range(len(ordered)))
-    groups: list[list[MaskCandidate]] = []
+    groups: list[list[MaskCandidate]] = list(outlined.values())
     while remaining:
         seed = min(remaining)
         remaining.remove(seed)

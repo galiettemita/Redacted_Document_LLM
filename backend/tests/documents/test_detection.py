@@ -285,3 +285,25 @@ def _discovery(
         coverage_confident=True,
         warnings=[],
     )
+
+
+def test_cib_cover_graphics_and_stepped_white_exemptions():
+    from pathlib import Path
+    from redacted_backend.documents.detection import detect_passages
+
+    pdf = Path(__file__).parents[1] / "fixtures/pdfs/cib-1961-08-04.pdf"
+    passages = detect_passages(pdf).passages
+
+    def hit(page, x, y):
+        return [p for p in passages if p.page_number == page and any(
+            r.x <= x <= r.x + r.width and r.y <= y <= r.y + r.height for r in p.rects
+        )]
+
+    assert not hit(1, .50, .23)  # Black strip along the CENTRAL banner.
+    assert not hit(1, .50, .66)  # Seal.
+    assert len([p for p in passages if p.page_number == 2]) == 3
+    assert len(hit(2, .45, .10)) == 1
+    for upper, lower in [(.185, .208), (.45, .47)]:
+        assert len(hit(2, .71, upper)) == 1
+        assert hit(2, .71, upper) == hit(2, .26, lower)
+        assert not hit(2, .71, lower)  # Visible continuation after the step.

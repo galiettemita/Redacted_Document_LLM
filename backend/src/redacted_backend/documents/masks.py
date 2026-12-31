@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import re
 import statistics
 from itertools import pairwise
 
 import cv2
 import numpy as np
+import pytesseract
 from PIL import Image
 
 from redacted_backend.domain.passages import PassageRect
@@ -34,10 +36,20 @@ def discover_candidate_masks(
         cv2.CHAIN_APPROX_SIMPLE,
     )
     black_rectangles: list[tuple[int, int, int, int]] = []
-    for x, y, candidate_width, candidate_height in sorted(
-        (cv2.boundingRect(contour) for contour in contours),
-        key=lambda rect: (rect[1], rect[0]),
-    ):
+    for contour in contours:
+        x, y, candidate_width, candidate_height = cv2.boundingRect(contour)
+        if candidate_width < width * 0.02 or candidate_height < height * 0.008:
+            continue
+        # A circular seal can contain many long, dark runs. Check the shape
+        # of its outline before splitting it into bands.
+        if 0.75 < candidate_width / candidate_height < 1.33:
+            polygon = cv2.convexHull(contour)
+            perimeter = cv2.arcLength(polygon, True)
+            if perimeter and 4 * np.pi * cv2.contourArea(polygon) / perimeter**2 > 0.88:
+                continue
+        crop = black_binary[y : y + candidate_height, x : x + candidate_width]
+        if _has_reversed_lettering(crop):
+            continue
         black_rectangles.extend(
             _decompose_connected_black_shape(
                 black_binary,
@@ -78,6 +90,7 @@ def discover_candidate_masks(
             )
         )
 
+    candidates.extend(_outlined_white_masks(gray, words, page_number))
     candidates.extend(
         _covered_embedded_word_candidates(
             gray=gray,
@@ -95,6 +108,143 @@ def discover_candidate_masks(
         coverage_confident=coverage_confident,
         warnings=warnings,
     )
+
+
+def _has_reversed_lettering(crop: np.ndarray) -> bool:
+    height, width = crop.shape
+    if height < 10 or width < 2 * height or np.mean(crop) < 128:
+        return False
+    # Interior islands of similar height on one baseline are reversed text.
+    stats = cv2.connectedComponentsWithStats(255 - crop)[2][1:]
+    centers = [
+        y + h / 2
+        for x, y, w, h, area in stats
+        if x > 0
+        and y > 0
+        and x + w < width
+        and y + h < height
+        and 0.22 * height <= h <= 0.95 * height
+        and w >= 2
+        and area >= 0.02 * h * h
+    ]
+    return any(
+        sum(abs(other - center) < height * 0.12 for other in centers) >= 3
+        for center in centers
+    )
+
+
+def _outlined_white_masks(
+    gray: np.ndarray,
+    words: list[PageWord],
+    page_number: int,
+) -> list[MaskCandidate]:
+    height, width = gray.shape
+    # Empty cells in forms can also have four sides. Require a release
+    # marking beside the outline before making it a prediction target.
+    code = re.compile(r"(?:\(?b\)?\(?[1-9]\)?|[)X(]\(?[1-9]\))", re.I)
+    labels = [
+        (word.x, word.y + word.height / 2)
+        for word in words
+        if code.fullmatch(word.text) and (word.x > 0.83 or word.x < 0.16)
+    ]
+    checked_margin = False
+    ink = np.uint8(gray < 242) * 255
+    closed = cv2.morphologyEx(ink, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))
+    _, components, stats, _ = cv2.connectedComponentsWithStats(
+        255 - closed, connectivity=4
+    )
+    masks = []
+    for index, (x, y, w, h, area) in enumerate(stats[1:].tolist(), 1):
+        if (
+            x == 0
+            or y == 0
+            or x + w == width
+            or y + h == height
+            or w < width * 0.018
+            or h < height * 0.006
+            or area < w * h * 0.30
+        ):
+            continue
+        bands = _outline_bands(components[y : y + h, x : x + w] == index, area, height)
+        if not bands:
+            continue
+
+        def beside(label):
+            lx, ly = label
+            return y - h * 0.10 <= ly * height <= y + h * 1.10 and (
+                lx * width >= x + w - 2 or lx * width < x
+            )
+
+        if not any(map(beside, labels)) and not checked_margin:
+            checked_margin = True
+            # Some scans have a noisy embedded text layer in the margin.
+            # Read the narrow printed label column only once per page.
+            margin_x = int(0.88 * width)
+            try:
+                data = pytesseract.image_to_data(
+                    gray[:, margin_x:],
+                    config="--psm 11",
+                    output_type=pytesseract.Output.DICT,
+                )
+            except (pytesseract.TesseractNotFoundError, pytesseract.TesseractError):
+                data = {"text": []}
+            for i, token in enumerate(data["text"]):
+                if code.fullmatch(token.strip()):
+                    labels.append(
+                        (
+                            (margin_x + data["left"][i]) / width,
+                            (data["top"][i] + data["height"][i] / 2) / height,
+                        )
+                    )
+        if not any(map(beside, labels)):
+            continue
+        for part, (lo, top, hi, bottom) in enumerate(bands):
+            masks.append(
+                MaskCandidate(
+                    id=f"outline-{page_number}-{index}-{part}",
+                    page_number=page_number,
+                    rect=PassageRect(
+                        x=(x + lo) / width,
+                        y=(y + top) / height,
+                        width=(hi - lo) / width,
+                        height=(bottom - top) / height,
+                    ),
+                    kind="white",
+                    confidence=0.95,
+                    confirmed=True,
+                )
+            )
+    return masks
+
+
+def _outline_bands(
+    region: np.ndarray, area: int, height: int
+) -> list[tuple[int, int, int, int]]:
+    h, w = region.shape
+    left = np.argmax(region, axis=1)
+    right = w - np.argmax(region[:, ::-1], axis=1)
+    # Preserve line wraps: a stepped outline covers a different span on
+    # each line. A single enclosing rectangle would cover visible text.
+    jumps = (
+        np.flatnonzero(
+            np.maximum(abs(np.diff(left)), abs(np.diff(right))) > max(4, w * 0.035)
+        )
+        + 1
+    )
+    bands = []
+    for top, bottom in pairwise([0, *jumps.tolist(), h]):
+        if bottom - top < max(3, height * 0.002):
+            continue
+        lo = int(np.median(left[top:bottom]))
+        hi = int(np.median(right[top:bottom]))
+        section = region[top:bottom, lo:hi]
+        if hi <= lo or section.mean() < 0.95:
+            return []
+        bands.append((lo, top, hi, bottom))
+    fitted_area = sum((hi - lo) * (bottom - top) for lo, top, hi, bottom in bands)
+    if len(bands) > 6 or abs(fitted_area - area) > area * 0.10:
+        return []
+    return bands
 
 
 def _decompose_connected_black_shape(

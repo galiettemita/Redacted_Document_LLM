@@ -328,3 +328,5 @@
 - [x] Screened additional two-page CIB releases C06224738, C06224740 and C06224743. No inventory date, release-ID or four selected distinctive phrase matches per PDF. Visually checked page-two redactions.
 
 - [x] Fixed out-of-page embedded text coordinates and added a masked image OCR fallback for missing document dates. Verified HTTP 200, 15 prepared passages, July 5, 1961, and one completed archive-assisted prediction on the original failing CIB upload.
+
+- [x] Corrected the August 4 CIB passage geometry on the running site. The scan now has three outlined passages on each page. Checked the cover title and seal, both clickable parts of a stepped passage, and its matching prediction card in Chrome. Exercised six real bulletins plus document, API and workspace regressions. Faint, unmarked or broken outlines can still require manual review.
