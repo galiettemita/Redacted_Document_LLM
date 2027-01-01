@@ -1,4 +1,6 @@
+import json
 import hashlib
+from contextlib import closing
 import re
 from collections import defaultdict
 from collections.abc import Iterator
@@ -10,6 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated
 from uuid import UUID
 
+import httpx
 import pymupdf
 from fastapi import APIRouter, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, Field, ValidationError
@@ -29,7 +32,7 @@ from redacted_backend.db.repositories.visible_examples import (
     artifact_example,
 )
 from redacted_backend.jobs.spend_budget import ProviderSpendBudget
-from redacted_backend.models.openai_gateway import OpenAIHttpTransport
+from redacted_backend.models.openai_gateway import ModelGatewayError, OpenAIHttpTransport
 from redacted_backend.documents.reference_document import ReferenceDocument
 from redacted_backend.documents.reference_match import ReferenceMatch, match_reference
 from redacted_backend.documents.validation import PdfValidationError, validate_pdf
@@ -44,6 +47,7 @@ from redacted_backend.jobs.evaluations import (
     saved_archive_prediction,
 )
 from redacted_backend.jobs.queue import DramatiqAnalysisDispatcher
+from redacted_backend.models.source_support import assess_context
 from redacted_backend.models.prompts import (
     render_model_only_prediction_prompt,
     render_prediction_prompt,
@@ -110,29 +114,60 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
         prompt, _, _, _ = saved_input(job_id)
         return {"input": prompt.text}
 
+    def source_evidence(job_id):
+        _, trace, job, example = saved_input(job_id)
+        answer = job.prediction_payload["prediction"]
+        phrases = _support_phrases(answer, example.before_target, example.after_target)
+        titles, direct, remaining = {}, set(), []
+        if trace is not None:
+            ranked = {hit.chunk_id: hit for _, hits in trace.lists.named() for hit in hits}
+            for document in trace.documents:
+                for chunk in document.chunks:
+                    hit = ranked.get(chunk.chunk_id)
+                    if hit is None:
+                        raise _input_unavailable()
+                    titles[hit.document_id] = hit.title or hit.document_id
+                    excerpt = " " + " ".join(_source_words(chunk.text)) + " "
+                    if any(phrase in excerpt for phrase in phrases):
+                        direct.add(hit.document_id)
+                    else:
+                        remaining.append((hit.document_id, chunk.text))
+        return answer, example, titles, direct, [(k, v) for k, v in remaining if k not in direct]
+
     @router.get("/analysis/{job_id}/sources")
     def prediction_sources(job_id: UUID, response: Response) -> list[str]:
         response.headers["Cache-Control"] = "no-store"
-        _, trace, job, example = saved_input(job_id)
-        if trace is None:
-            return []
-        phrases = _support_phrases(
-            job.prediction_payload["prediction"], example.before_target, example.after_target,
-        )
-        if not phrases:
-            return []
-        ranked = {hit.chunk_id: hit for _, hits in trace.lists.named() for hit in hits}
-        titles = {}
-        for document in trace.documents:
-            for chunk in document.chunks:
-                excerpt = " " + " ".join(_source_words(chunk.text)) + " "
-                if not any(phrase in excerpt for phrase in phrases):
-                    continue
-                hit = ranked.get(chunk.chunk_id)
-                if hit is None:
-                    raise _input_unavailable()
-                titles[hit.document_id] = hit.title or hit.document_id
-        return list(titles.values())
+        _, _, titles, direct, _ = source_evidence(job_id)
+        return [name for key, name in titles.items() if key in direct]
+
+    @router.post("/analysis/{job_id}/source-support")
+    def source_support(job_id: UUID, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        answer, example, titles, direct, remaining = source_evidence(job_id)
+        sources = [{"title": name, "kind": "direct"} for key, name in titles.items() if key in direct]
+        if not remaining:
+            return {"sources": sources, "context_available": True}
+        if not (evaluations and settings.allow_paid_model_calls and settings.openai_api_key):
+            return {"sources": sources, "context_available": False}
+        cache = evaluations.redis
+        key = f"redacted:source-support:v1:{job_id}"
+        try:
+            with cache.lock(key + ":lock", timeout=450, blocking_timeout=125):
+                cached = cache.get(key)
+                if cached is None:
+                    with closing(OpenAIHttpTransport(settings.openai_api_key.get_secret_value())) as client:
+                        indices = assess_context(
+                            client, ProviderSpendBudget(database, cap_usd=settings.effective_provider_spend_cap_usd),
+                            answer, example.before_target, example.after_target, [text for _, text in remaining],
+                        )
+                    ids = {remaining[i][0] for i in indices}
+                    cache.set(key, json.dumps(sorted(ids)), ex=86400 * 7)
+                else:
+                    ids = set(json.loads(cached))
+        except (ValueError, RedisError, ModelGatewayError, KeyError, TypeError, httpx.HTTPError):
+            return {"sources": sources, "context_available": False}
+        sources.extend({"title": name, "kind": "contextual"} for k, name in titles.items() if k in ids)
+        return {"sources": sources, "context_available": True}
 
     @router.post("/analysis/{job_id}:match-reference")
     def compare_reference(

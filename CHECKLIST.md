@@ -352,3 +352,5 @@
 - [x] Added a collapsed Sources list to archive prediction cards. Resolve the selected prompt chunks to the saved library records, list each record once, and verify the original prompt hash. Checked opening and closing the list on a saved October 18 CIB prediction in Chrome, the frontend build and all 186 frontend tests, and the backend reference API tests.
 
 - [x] Filtered Sources to saved excerpts containing the full predicted wording next to three visible words bordering the box. Verified that one live October 18 prediction cites the President’s Daily Brief alone and that two others return no direct match. This post-prediction display check can miss paraphrases.
+
+- [x] Added labeled direct and contextual sources on demand for saved archive predictions. Verified the October 18 CIB direct match and tested Astra's contextual review on a controlled paraphrase and unrelated excerpt. Contextual citations require a verbatim quote from the saved excerpt. Review results are cached for seven days and use the existing spend budget.

@@ -520,8 +520,13 @@ async function readErrorDetail(response: Response): Promise<{ code: string; mess
 
 export const backendApi = createBackendApi()
 
+export interface PredictionSourceResult {
+  sources: { title: string; kind: "direct" | "contextual" }[]
+  context_available: boolean
+}
+
 export function getPredictionSources(jobId: string, signal: AbortSignal) {
-  return requestJson<string[]>(
-    globalThis.fetch, `/v1/analysis/${encodeURIComponent(jobId)}/sources`, { signal },
+  return requestJson<PredictionSourceResult>(
+    globalThis.fetch, `/v1/analysis/${encodeURIComponent(jobId)}/source-support`, { method: "POST", signal },
   )
 }

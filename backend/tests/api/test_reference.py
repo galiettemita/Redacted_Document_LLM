@@ -86,3 +86,15 @@ def test_direct_sources_require_complete_answer_and_local_context():
     assert not supports("An Israeli spokesman discussed a different incident.")
     assert not supports("An Egyptian spokesman: the armored clashes continued.")
     assert not _support_phrases("21", "October [REDACTED]", "[REDACTED] the meeting began")
+
+
+def test_context_reviewer_must_quote_its_own_saved_excerpt():
+    from redacted_backend.models.source_support import verified_quotes
+    excerpts = ["The army briefed journalists about the clashes.", "Unrelated meeting."]
+    matches = [
+        {"excerpt": 0, "quote": "briefed journalists about the clashes"},
+        {"excerpt": 1, "quote": "briefed journalists about the clashes"},
+        {"excerpt": 1, "quote": "  "},
+        {"excerpt": -1, "quote": "meeting"},
+    ]
+    assert verified_quotes(matches, excerpts) == {0}
