@@ -338,3 +338,5 @@
 - [x] Repeated the detector audit on ten additional CIA bulletin releases (43 pages). Screened their dates, identifiers and 296 sampled body phrases against the active retrieval library. Seven releases share wording with other reports. Verified all 56 marked redactions and 53 exclusions in this batch, retained all 131 checks from the original batch, and exercised clickable masks from both batches on the running site. [Second audit and PDF links](docs/corpus/scan-shape-audit.md#second-audit)
 
 - [x] Visually checked the two-page DOJ matching-page pair for a single manual website test. Page one of the reference shows the text covered by black bars in the redacted memo.
+
+- [x] Paired and visually checked the July 5, 1961 Central Intelligence Bulletin releases C06224695 and C06541086. Both have three matching pages, with additional visible material above “Congo” on page 2 in C06541086. Neither release ID nor the bulletin issue date matched the library screen. One of eleven phrase probes matched the President’s Intelligence Checklist in the page 3 Mali section. The reference is partially redacted.
