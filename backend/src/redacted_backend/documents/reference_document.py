@@ -249,8 +249,7 @@ def _read_scan(
         return layer
     if date_slot:
         return _read_day(crop)
-    # A short OCR reading may repeat the same glyph error in both settings.
-    if len(key) >= 5 and not _character_key(layer):
+    if key and not _character_key(layer):
         if key == _character_key(second) or key == _character_key(_ocr(threshold, "--psm 6")):
             return first
     return None

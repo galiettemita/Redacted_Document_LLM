@@ -300,12 +300,20 @@ def test_document_match_rejects_a_shifted_answer_between_different_words(tmp_pat
     assert match.text is None
 
 
-def test_clean_raster_only_answer_can_be_confirmed_with_another_crop_pass(monkeypatch):
+@pytest.mark.parametrize(("readings", "expected"), [
+    (["12 crates", "1erates", "12 crates"], "12 crates"),
+    (["A", "A"], "A"),
+    (["7", "7"], "7"),
+    (["An Is-", "An Is-_"], "An Is-"),
+    (["I", "1", "l"], None),
+    (["-", "-"], None),
+])
+def test_raster_only_answer_requires_corroborated_letters_or_digits(monkeypatch, readings, expected):
     from redacted_backend.documents.reference_document import _read_scan
 
-    readings = iter(["12 crates", "1erates", "12 crates"])
-    monkeypatch.setattr(pytesseract, "image_to_string", lambda *_args, **_kwargs: next(readings))
+    responses = iter(readings)
+    monkeypatch.setattr(pytesseract, "image_to_string", lambda *_args, **_kwargs: next(responses))
     with pymupdf.open() as pdf:
         page = _page(pdf)
-        page.insert_text((164, 245), "12 crates")
-        assert _read_scan(page, (0.25, 0.283, 0.42, 0.319), [], "", False) == "12 crates"
+        page.insert_text((164, 245), readings[0])
+        assert _read_scan(page, (0.25, 0.283, 0.42, 0.319), [], "", False) == expected
