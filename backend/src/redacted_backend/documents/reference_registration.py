@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property, lru_cache
 
 import cv2
@@ -84,6 +84,42 @@ class RegisteredPage:
             if supported_rows == 2:
                 return True
         return False
+
+    def align_scan_line(self, rect: PassageRect) -> "RegisteredPage | None":
+        """Recover a displaced scan line using independent print on both sides."""
+        h, w = self.original.shape
+        if rect.height > .07 or rect.width > .65:
+            return None
+        top, bottom = round(rect.y * h), round((rect.y + rect.height) * h)
+        pad = max(4, round(.024 * w))
+        span = round(.085 * w)
+        left, right = round(rect.x * w), round((rect.x + rect.width) * w)
+        offsets = []
+        for start, end in ((left - span - 4, left - 4), (right + 4, right + 4 + span)):
+            if start < pad or end + pad > w or top < pad or bottom + pad > h or bottom <= top:
+                return None
+            patch = self.original[top:bottom, start:end]
+            if not self.visible[top:bottom, start:end].all():
+                return None
+            ink = (patch < 155).astype(np.uint8)
+            if cv2.connectedComponents(ink)[0] < 4 or ink.sum() < 20:
+                return None
+            search = self._aligned[top-pad:bottom+pad, start-pad:end+pad]
+            scores = cv2.matchTemplate(search, patch, cv2.TM_CCOEFF_NORMED)
+            _, peak, _, (x, y) = cv2.minMaxLoc(scores)
+            if peak < .82:
+                return None
+            # A second plausible location (e.g. repeated text) is ambiguous.
+            scores[max(0,y-3):y+4, max(0,x-3):x+4] = -1
+            if scores.max() >= peak - .08:
+                return None
+            offsets.append(np.array([x-pad, y-pad]))
+        if np.max(np.abs(offsets[0] - offsets[1])) > 2:
+            return None
+        delta = self.transform[:, :2] @ np.mean(offsets, axis=0)
+        transform = self.transform.copy()
+        transform[:, 2] += delta
+        return replace(self, transform=transform)
 
     def corroborates(self, rect: PassageRect) -> bool:
         return self.corroborates_edges(rect, rect)

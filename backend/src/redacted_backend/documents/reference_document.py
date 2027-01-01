@@ -66,16 +66,22 @@ class ReferenceDocument:
             ).masks if mask.confirmed
         ]
         results = []
-        for target in targets:
-            if all(_mask_covers(match.reference, match.project(rect)) for rect in target):
+        local_matches = {}
+        for index, target in enumerate(targets):
+            ordered = _contiguous(target, words)
+            near = bool(ordered) and match.corroborates_edges(ordered[0], ordered[-1])
+            local = None
+            if not near and scanned and len(ordered) == 1:
+                local = match.align_scan_line(ordered[0])
+                near = local is not None or match.matches_block_neighbor(ordered[0])
+            alignment = local or match
+            if all(_mask_covers(match.reference, alignment.project(rect)) for rect in target):
                 results.append(ReferenceMatch(status="still_redacted", page=match.page))
                 continue
-            ordered = _contiguous(target, words)
-            bounds = [match.project(rect) for rect in ordered]
+            bounds = [alignment.project(rect) for rect in ordered]
             if not ordered:
                 results.append(ReferenceMatch(status="needs_review", page=match.page))
                 continue
-            near = match.corroborates_edges(ordered[0], ordered[-1])
             if len(ordered) == 1:
                 original = _rect_bounds(ordered[0])
                 text_agrees = _corroborates_target(words, original, ref_words, bounds[0])
@@ -83,14 +89,23 @@ class ReferenceDocument:
                 # Nearby template lines can match even when the field itself
                 # changed. When both source flanks are reliable, check them.
                 near = text_agrees if reliable_words and before and after else near or text_agrees
-            if not near and scanned and len(ordered) == 1:
-                near = match.matches_block_neighbor(ordered[0])
             if not near:
                 results.append(ReferenceMatch(status="needs_review", page=match.page))
                 continue
-            results.append(_read_passage(ref_page, match.reference, ref_words, bounds, masks, scanned))
+            result = _read_passage(ref_page, match.reference, ref_words, bounds, masks, scanned)
+            results.append(result)
+            if local is not None and result.status == "needs_review":
+                local_matches[index] = local
         if self.overlay_client is not None:
-            recover_overlays(self.overlay_client, self.budget, source, ref_page, match, targets, results)
+            # A locally shifted line must use the same crop for visual review.
+            groups = [[i for i in range(len(targets)) if i not in local_matches]]
+            groups.extend([i] for i in local_matches)
+            for indices in filter(None, groups):
+                subset = [results[i] for i in indices]
+                recover_overlays(self.overlay_client, self.budget, source, ref_page,
+                                 local_matches.get(indices[0], match), [targets[i] for i in indices], subset)
+                for index, result in zip(indices, subset, strict=True):
+                    results[index] = result
         return results
 
     @cached_property
