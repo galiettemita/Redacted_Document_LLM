@@ -1,4 +1,4 @@
-"""Replay hand-checked CIB crops using the ten original scans in CIB_SCAN_AUDIT_DIR."""
+"""Replay hand-checked CIB crops from two independent archival scan sets."""
 import os
 from pathlib import Path
 
@@ -26,6 +26,20 @@ CASES = [
 ]
 
 
+SECOND_CASES = [
+    ("1961-07-08-C06224697.pdf", 3, "present", (0.456129032, 0.278712871, 0.078064516, 0.017326733)),
+    ("1961-07-14-C06224738.pdf", 2, "year", (0.598064516, 0.714638971, 0.047096774, 0.014342235)),
+    ("1961-07-25-C06224740.pdf", 2, "arrived", (0.678064516, 0.527020327, 0.077419355, 0.014377789)),
+    ("1961-07-28-C06224742.pdf", 2, "certain", (0.238709677, 0.332339791, 0.073548387, 0.014406359)),
+    ("1961-08-04-C06224743.pdf", 2, "that", (0.448387097, 0.480673935, 0.041290323, 0.014370664)),
+    ("1961-08-05-C06224744.pdf", 2, "they", (0.399354839, 0.412115194, 0.043870968, 0.017874876)),
+    ("1962-05-26-C06498248.pdf", 2, "number", (0.483225806, 0.336462451, 0.07483871, 0.014328063)),
+    ("1962-06-09-C06232680.pdf", 17, "Secretary", (0.3, 0.467353952, 0.072903226, 0.015218459)),
+    ("1962-06-16-C06232686.pdf", 14, "Secretary", (0.301935484, 0.466863034, 0.072903226, 0.015709377)),
+    ("1973-10-10-51112a4a993247d4d8394448.pdf", 3, "leaders", (0.354193548, 0.311122244, 0.078064516, 0.013026052)),
+]
+
+
 def append_scan(doc, image):
     height, width = image.shape
     page = doc.new_page(width=width / 2, height=height / 2)
@@ -33,11 +47,15 @@ def append_scan(doc, image):
 
 
 @pytest.mark.parametrize("index", range(len(CASES)))
-def test_ground_truth_on_archival_scan(index):
-    directory = os.getenv("CIB_SCAN_AUDIT_DIR")
+@pytest.mark.parametrize("cases, env_name", [
+    (CASES, "CIB_SCAN_AUDIT_DIR"),
+    (SECOND_CASES, "CIB_SECOND_SCAN_AUDIT_DIR"),
+], ids=["original", "second"])
+def test_ground_truth_on_archival_scan(index, cases, env_name):
+    directory = os.getenv(env_name)
     if not directory:
-        pytest.skip("set CIB_SCAN_AUDIT_DIR to the ten archived bulletin PDFs")
-    name, page_number, expected, bounds = CASES[index]
+        pytest.skip(f"set {env_name} to the ten archived bulletin PDFs")
+    name, page_number, expected, bounds = cases[index]
     with pymupdf.open(Path(directory) / name) as document:
         page = document[page_number - 1]
         scale = 1550 / page.rect.width
@@ -86,7 +104,21 @@ def test_local_alignment_requires_two_unambiguous_neighbors():
     conflict = shifted.copy()
     conflict[:, 540:] = np.roll(conflict[:, 540:], -9, axis=0)
     assert fit(conflict) is None
-    duplicate = np.minimum(shifted, np.roll(shifted, -21, axis=0))
+    repeated_label = shifted.copy()
+    repeated_label[:, :465] = np.minimum(shifted[:, :465], np.roll(shifted[:, :465], -21, axis=0))
+    assert fit(repeated_label) is None
+    for sheet in (src, repeated_label):
+        cv2.putText(sheet, "Issue 17", (90, 30), 0, .65, 0, 2)
+        cv2.putText(sheet, "Bulletin folio 7", (90, 480), 0, .65, 0, 2)
+    aligned = fit(repeated_label)
+    assert aligned is not None
+    assert np.allclose(aligned.transform[:, 2], [9, 5])
+    other_issue = repeated_label.copy()
+    other_issue[:50] = 255
+    cv2.putText(other_issue, "Other issue", (140, 30), 0, .65, 0, 2)
+    assert fit(other_issue) is None
+    duplicate = repeated_label.copy()
+    duplicate[:, 540:] = np.minimum(shifted[:, 540:], np.roll(shifted[:, 540:], -21, axis=0))
     assert fit(duplicate) is None
     shifted[:,540:] = 255
     assert fit(shifted) is None

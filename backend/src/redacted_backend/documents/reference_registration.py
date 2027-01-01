@@ -95,6 +95,8 @@ class RegisteredPage:
         span = round(.085 * w)
         left, right = round(rect.x * w), round((rect.x + rect.width) * w)
         offsets = []
+        maps = []
+        ambiguous = False
         for start, end in ((left - span - 4, left - 4), (right + 4, right + 4 + span)):
             if start < pad or end + pad > w or top < pad or bottom + pad > h or bottom <= top:
                 return None
@@ -109,17 +111,46 @@ class RegisteredPage:
             _, peak, _, (x, y) = cv2.minMaxLoc(scores)
             if peak < .82:
                 return None
-            # A second plausible location (e.g. repeated text) is ambiguous.
-            scores[max(0,y-3):y+4, max(0,x-3):x+4] = -1
-            if scores.max() >= peak - .08:
-                return None
+            maps.append(scores)
+            runners = scores.copy()
+            runners[max(0, y-3):y+4, max(0, x-3):x+4] = -1
+            ambiguous |= runners.max() >= peak - .08
             offsets.append(np.array([x-pad, y-pad]))
-        if np.max(np.abs(offsets[0] - offsets[1])) > 2:
-            return None
-        delta = self.transform[:, :2] @ np.mean(offsets, axis=0)
+        if ambiguous:
+            # Repeated words on one side can have several equally good
+            # locations. Require a unique shift supported by BOTH sides.
+            shared = np.minimum(maps[0], maps[1])
+            _, peak, _, (x, y) = cv2.minMaxLoc(shared)
+            if peak < .82 or any(scores.max() - scores[y, x] > .04 for scores in maps):
+                return None
+            shared[max(0, y-3):y+4, max(0, x-3):x+4] = -1
+            if shared.max() >= peak - .08 or not self._matching_page_margins(rect):
+                return None
+            displacement = np.array([x-pad, y-pad])
+        else:
+            if np.max(np.abs(offsets[0] - offsets[1])) > 2:
+                return None
+            displacement = np.mean(offsets, axis=0)
         transform = self.transform.copy()
-        transform[:, 2] += delta
+        transform[:, 2] += self.transform[:, :2] @ displacement
         return replace(self, transform=transform)
+
+    def _matching_page_margins(self, rect: PassageRect) -> bool:
+        # Distribution lists and forms can recur verbatim in different issues.
+        # For ambiguous lines, also require independent visible print at both ends.
+        h, _ = self.original.shape
+        for start, end in ((0, .10), (.90, 1.0)):
+            if rect.y < end and rect.y + rect.height > start:
+                return False
+            band = slice(int(start*h), int(end*h))
+            visible = self.visible[band] != 0
+            left = self.original[band][visible]
+            right = self._aligned[band][visible]
+            if min(np.count_nonzero(left < 155), np.count_nonzero(right < 155)) < 80:
+                return False
+            if min(left.std(), right.std()) < 1 or np.corrcoef(left, right)[0, 1] < .90:
+                return False
+        return True
 
     def corroborates(self, rect: PassageRect) -> bool:
         return self.corroborates_edges(rect, rect)
