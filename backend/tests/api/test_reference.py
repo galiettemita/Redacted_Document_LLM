@@ -71,3 +71,18 @@ def test_uploaded_reference_matches_detected_passages_without_a_prediction(tmp_p
     }
     with app.state.database.session_factory() as session:
         assert session.scalar(select(func.count()).select_from(AnalysisJob)) == 0
+
+
+def test_direct_sources_require_complete_answer_and_local_context():
+    from redacted_backend.api.reference import _source_words, _support_phrases
+
+    phrases = _support_phrases("An Israeli spokesman", "the Egyptian front.", "the armored clashes")
+    def supports(excerpt):
+        words = " " + " ".join(_source_words(excerpt)) + " "
+        return any(phrase in words for phrase in phrases)
+
+    assert supports("On the Egyptian front, an Israeli spokesman spoke.")
+    assert supports("An Is-\nraeli spokesman: the armored clashes continued.")
+    assert not supports("An Israeli spokesman discussed a different incident.")
+    assert not supports("An Egyptian spokesman: the armored clashes continued.")
+    assert not _support_phrases("21", "October [REDACTED]", "[REDACTED] the meeting began")

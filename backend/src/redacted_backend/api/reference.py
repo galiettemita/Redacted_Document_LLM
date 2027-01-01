@@ -1,4 +1,5 @@
 import hashlib
+import re
 from collections import defaultdict
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
@@ -58,6 +59,26 @@ class EvaluationRequest(BaseModel):
     reference: str = Field(min_length=1, max_length=4000)
 
 
+def _source_words(text: str) -> list[str]:
+    text = re.sub(r"(?<=\w)-\s*\n\s*(?=\w)", "", text)
+    return re.findall(r"[^\W_]+", text.casefold())
+
+
+def _support_phrases(answer: str, before: str, after: str) -> list[str]:
+    # Require the complete answer alongside visible words bordering this box.
+    answer_words = _source_words(answer)
+    if not answer_words:
+        return []
+    left = _source_words(before.rsplit("[REDACTED]", 1)[-1])[-3:]
+    right = _source_words(after.split("[REDACTED]", 1)[0])[:3]
+    phrases = []
+    if len(left) == 3:
+        phrases.append(" " + " ".join(left + answer_words) + " ")
+    if len(right) == 3:
+        phrases.append(" " + " ".join(answer_words + right) + " ")
+    return phrases
+
+
 def create_reference_router(settings: Settings, database: Database | None) -> APIRouter:
     router = APIRouter()
     evaluations = EvaluationStore(settings.redis_url) if settings.redis_url else None
@@ -81,24 +102,32 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
             raise _input_unavailable() from error
         if prompt.sha256 != (job.prediction_payload or {}).get("prompt_sha256"):
             raise _input_unavailable()
-        return prompt, trace
+        return prompt, trace, job, example
 
     @router.get("/analysis/{job_id}/model-input")
     def model_input(job_id: UUID, response: Response) -> dict[str, str]:
         response.headers["Cache-Control"] = "no-store"
-        prompt, _trace = saved_input(job_id)
+        prompt, _, _, _ = saved_input(job_id)
         return {"input": prompt.text}
 
     @router.get("/analysis/{job_id}/sources")
     def prediction_sources(job_id: UUID, response: Response) -> list[str]:
         response.headers["Cache-Control"] = "no-store"
-        _, trace = saved_input(job_id)
+        _, trace, job, example = saved_input(job_id)
         if trace is None:
+            return []
+        phrases = _support_phrases(
+            job.prediction_payload["prediction"], example.before_target, example.after_target,
+        )
+        if not phrases:
             return []
         ranked = {hit.chunk_id: hit for _, hits in trace.lists.named() for hit in hits}
         titles = {}
         for document in trace.documents:
             for chunk in document.chunks:
+                excerpt = " " + " ".join(_source_words(chunk.text)) + " "
+                if not any(phrase in excerpt for phrase in phrases):
+                    continue
                 hit = ranked.get(chunk.chunk_id)
                 if hit is None:
                     raise _input_unavailable()

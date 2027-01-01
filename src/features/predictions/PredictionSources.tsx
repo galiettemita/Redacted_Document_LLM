@@ -24,7 +24,7 @@ function SourceList({ jobId }: { jobId: string }) {
     <details className="prediction-sources" onToggle={event => setOpen(event.currentTarget.open)}>
       <summary>Sources</summary>
       {titles?.length ? <ul>{titles.map((title, index) => <li key={index}>{title}</li>)}</ul>
-        : <span role="status">{failed ? 'Unavailable' : titles ? 'None' : 'Loading…'}</span>}
+        : <span role="status">{failed ? 'Unavailable' : titles ? 'No direct match' : 'Loading…'}</span>}
     </details>
   )
 }
