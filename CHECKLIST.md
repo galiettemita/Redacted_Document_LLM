@@ -356,3 +356,5 @@
 - [x] Added labeled direct and contextual sources on demand for saved archive predictions. Verified the October 18 CIB direct match and tested Astra's contextual review on a controlled paraphrase and unrelated excerpt. Contextual citations require a verbatim quote from the saved excerpt. Review results are cached for seven days and use the existing spend budget.
 
 - [x] Checked the two-page October 6 CIB excerpt pair using consecutive original bulletin pages. The backend detected and prepared two boxes on the first page and one on the second. Neither release ID nor the issue date matched the CIB library screen. One of eight phrase probes located overlapping visible prose in the same-day President’s Daily Brief.
+
+- [x] Prepared and screened corresponding three-page October 18 CIB excerpts. Both identifiers and the CIB inventory date checks were clear, but sampled answer wording on pages one and two also appeared in the indexed President’s Daily Brief. The app scanned all pages and prepared three first-page boxes. The large diplomatic passage on page two needs manual marking; page three provides continuation text.
