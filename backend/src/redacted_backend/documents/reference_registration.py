@@ -50,6 +50,41 @@ class RegisteredPage:
                     verified_cols.add(col)
         return len(verified_rows) >= 2 and len(verified_cols) >= 2
 
+    def matches_block_neighbor(self, rect: PassageRect) -> bool:
+        """Check several separated patches of printed body text beside a large mask."""
+        if rect.width < .45 or rect.height < .12:
+            return False
+        h, w = self.original.shape
+        tw, th = round(.12 * w), round(.025 * h)
+        pad = max(2, round(.005 * w))
+        for edge, direction in ((rect.y, -1), (rect.y + rect.height, 1)):
+            supported_rows = 0
+            for row in range(2):
+                matching_columns = 0
+                y = round(h * (edge + direction * (.012 + row * .04)))
+                if direction < 0:
+                    y -= th
+                if y < max(pad, .12 * h) or y + th > min(h - pad, .90 * h):
+                    continue
+                for fraction in (.18, .42, .66):
+                    x = round(w * (rect.x + rect.width * fraction))
+                    if x < pad or x + tw + pad > w:
+                        continue
+                    area = np.s_[y:y + th, x:x + tw]
+                    patch = self.original[area]
+                    ink = (patch < 155).astype(np.uint8)
+                    # Exclude covered patches, blank space, and isolated ruling lines.
+                    if not self.visible[area].all() or cv2.connectedComponents(ink)[0] < 9:
+                        continue
+                    search = self._aligned[y-pad:y+th+pad, x-pad:x+tw+pad]
+                    if cv2.matchTemplate(search, patch, cv2.TM_CCOEFF_NORMED).max() >= .78:
+                        matching_columns += 1
+                if matching_columns >= 2:
+                    supported_rows += 1
+            if supported_rows == 2:
+                return True
+        return False
+
     def corroborates(self, rect: PassageRect) -> bool:
         return self.corroborates_edges(rect, rect)
 
@@ -150,14 +185,24 @@ class ReferenceRegistration:
             return None
         fits.sort(key=lambda entry: entry[0], reverse=True)
         count, spread, ratio, page, transform, later = fits[0]
-        if count < 12 or spread < 0.12 or ratio < (0.25 if count >= 30 else 0.40):
-            return None
-        if len(fits) > 1 and count - fits[1][0] < max(5, count * 0.20):
-            return None
-        registered = RegisteredPage(page, transform, earlier, later, visible)
-        if self._fine and not registered.has_distributed_body_evidence():
-            return None
-        return registered
+        if (count >= 12 and spread >= .12 and ratio >= (.25 if count >= 30 else .40)
+                and (len(fits) == 1 or count - fits[1][0] >= max(5, count * .20))):
+            registered = RegisteredPage(page, transform, earlier, later, visible)
+            if not self._fine or registered.has_distributed_body_evidence():
+                return registered
+        if self._fine:
+            confirmed = []
+            for count, spread, ratio, page, transform, later in fits:
+                if count < 12 or spread < .12 or ratio < .25:
+                    continue
+                candidate = RegisteredPage(page, transform, earlier, later, visible)
+                if any(candidate.matches_block_neighbor(rect) for rect in redactions):
+                    confirmed.append(candidate)
+                    if len(confirmed) > 1:
+                        return None
+            if confirmed:
+                return confirmed[0]
+        return None
 
     def _render_reference(self, page_number: int):
         gray = _render(self.reference[page_number - 1], self._fine)

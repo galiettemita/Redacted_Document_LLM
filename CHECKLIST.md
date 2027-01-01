@@ -360,3 +360,5 @@
 - [x] Prepared and screened corresponding three-page October 18 CIB excerpts. Both identifiers and the CIB inventory date checks were clear, but sampled answer wording on pages one and two also appeared in the indexed President’s Daily Brief. The app scanned all pages and prepared three first-page boxes. The large diplomatic passage on page two needs manual marking; page three provides continuation text.
 
 - [x] Lowered the unlabeled scan-box aspect ratio to 1:1 and recognized a truncated “Approved for Releas” repeat beside an intact release stamp. Verified the live detector on the three-page October 18 CIB: it prepared the large page-two box as Passage 4. All 32 focused mask and outline tests passed, including square, slightly tall, and blank-form cases.
+
+- [x] Recovered both paragraphs in the October 18 CIB page-two mask using neighboring print and line-by-line OCR agreement. Missing and duplicate reference-page controls abstained. Document and API suites passed (248 passed, 22 skipped).

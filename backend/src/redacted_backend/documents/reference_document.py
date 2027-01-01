@@ -83,6 +83,8 @@ class ReferenceDocument:
                 # Nearby template lines can match even when the field itself
                 # changed. When both source flanks are reliable, check them.
                 near = text_agrees if reliable_words and before and after else near or text_agrees
+            if not near and scanned and len(ordered) == 1:
+                near = match.matches_block_neighbor(ordered[0])
             if not near:
                 results.append(ReferenceMatch(status="needs_review", page=match.page))
                 continue
@@ -250,9 +252,31 @@ def _read_scan(
     if date_slot:
         return _read_day(crop)
     if key and not _character_key(layer):
-        if key == _character_key(second) or key == _character_key(_ocr(threshold, "--psm 6")):
+        if key == _character_key(second):
             return first
+        third = _ocr(threshold, "--psm 6")
+        if key == _character_key(third):
+            return first
+        if multiline and len(first.splitlines()) >= 4:
+            # Independent segmentation can split a paragraph differently. Require
+            # agreement for every line rather than an overall similarity score.
+            scaled = cv2.resize(crop, None, fx=1.20, fy=1.20, interpolation=cv2.INTER_CUBIC)
+            return _consensus_lines(first, third, _ocr(scaled, "--psm 6"))
     return None
+
+
+def _consensus_lines(*readings: str) -> str | None:
+    lines = [[line for line in reading.splitlines() if _character_key(line)] for reading in readings]
+    if len({len(group) for group in lines}) != 1 or not lines[0]:
+        return None
+    result = []
+    for alternatives in zip(*lines, strict=True):
+        keys = [_character_key(line) for line in alternatives]
+        agreed, votes = Counter(keys).most_common(1)[0]
+        if votes < 2:
+            return None
+        result.append(alternatives[keys.index(agreed)])
+    return "\n".join(result)
 
 
 def _crop_supports_layer(layer: str, reading: str) -> bool:

@@ -57,3 +57,31 @@ def test_second_alignment_requires_shared_ink_in_the_page_body():
         for sheet in (page, reference):
             cv2.putText(sheet, "The visible reference words", (60, y), 0, .65, 0, 2)
     assert registration().has_distributed_body_evidence()
+
+
+def test_large_block_accepts_shifted_body_print_but_rejects_blank_and_header_only():
+    from redacted_backend.documents.reference_registration import RegisteredPage
+    from redacted_backend.domain.passages import PassageRect
+
+    page = np.full((1000, 1100), 255, np.uint8)
+    cv2.putText(page, "A repeated header", (115, 90), 0, .8, 0, 2)
+    header_only = page.copy()
+    for y in range(575, 690, 16):
+        cv2.putText(page, "Records retained following the visit to the city. " * 3,
+                    (90, y), 0, .52, 0, 1)
+    rect = PassageRect(x=.08, y=.18, width=.84, height=.39)
+    visible = np.full_like(page, 255)
+    def matches(reference):
+        return RegisteredPage(1, np.eye(2, 3), page, reference, visible).matches_block_neighbor(rect)
+    assert matches(np.roll(page, 3, axis=1))
+    assert not matches(header_only)
+    visible[:] = 0
+    assert not matches(page)
+
+
+def test_multiline_readings_require_agreement_on_every_line():
+    from redacted_backend.documents.reference_document import _consensus_lines
+
+    assert _consensus_lines("Same\nParis", "Sarne\nParis", "Same\nParls") == "Same\nParis"
+    assert _consensus_lines("Same\nParis", "Same\nRome", "Same\nLima") is None
+    assert _consensus_lines("Same\nParis", "Same", "Same\nParis") is None
