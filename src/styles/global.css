@@ -1090,3 +1090,19 @@ input:focus-visible {
     display: none;
   }
 }
+
+.prediction-card-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.prediction-sources { margin-top: 12px; font-size: .85rem; color: var(--muted); }
+.prediction-sources summary { cursor: pointer; }
+.prediction-sources ul { padding-inline-start: 1.4em; overflow-wrap: anywhere; }

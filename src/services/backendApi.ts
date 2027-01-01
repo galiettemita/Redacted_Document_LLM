@@ -519,3 +519,9 @@ async function readErrorDetail(response: Response): Promise<{ code: string; mess
 }
 
 export const backendApi = createBackendApi()
+
+export function getPredictionSources(jobId: string, signal: AbortSignal) {
+  return requestJson<string[]>(
+    globalThis.fetch, `/v1/analysis/${encodeURIComponent(jobId)}/sources`, { signal },
+  )
+}

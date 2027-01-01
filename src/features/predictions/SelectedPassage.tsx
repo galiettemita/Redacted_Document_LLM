@@ -1,3 +1,4 @@
+import { PredictionSources } from './PredictionSources'
 import type { Passage, Prediction } from '../../types'
 import { predictionProvenanceLabel } from './predictionProvenance'
 
@@ -58,6 +59,7 @@ export function SelectedPassage({
           ) : (
             <p className="selected-empty">{missingPredictionMessage}</p>
           ))}
+          {prediction && <PredictionSources prediction={prediction} />}
         </div>
       ) : (
         <p className="selected-empty">Hover over or select a redacted passage to inspect its prediction.</p>

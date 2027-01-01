@@ -348,3 +348,5 @@
 - [x] Reproduced the October 18 CIB Passage 2 review flag with the running backend matcher. The reference PDF has no embedded words. Its two crop OCR passes read “An Is-” and “An Is-_”. The four letters fall below the five-character minimum for accepting an OCR-only candidate. The visible scan confirms “An Is-” before “raeli” on the following line.
 
 - [x] Removed the five-character minimum for scan-only ground truth. Covered single letters, single digits, a hyphenated line ending, conflicting OCR readings and punctuation-only noise. Rebuilt the local backend and checked the October 18 CIB pair through the document detection and reference matching endpoints. All three passages returned candidate text, including “An Is-” for Passage 2.
+
+- [x] Added a collapsed Sources list to archive prediction cards. Resolve the selected prompt chunks to the saved library records, list each record once, and verify the original prompt hash. Checked opening and closing the list on a saved October 18 CIB prediction in Chrome, the frontend build and all 186 frontend tests, and the backend reference API tests.

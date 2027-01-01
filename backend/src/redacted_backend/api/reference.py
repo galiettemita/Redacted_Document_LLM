@@ -63,9 +63,8 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
     evaluations = EvaluationStore(settings.redis_url) if settings.redis_url else None
     evaluation_dispatcher = DramatiqAnalysisDispatcher(settings) if settings.redis_url else None
 
-    @router.get("/analysis/{job_id}/model-input")
-    def model_input(job_id: UUID, response: Response) -> dict[str, str]:
-        response.headers["Cache-Control"] = "no-store"
+    def saved_input(job_id: UUID):
+        trace = None
         job, _doc, _passage, example = _completed_example(database, job_id)
         try:
             if job.prediction_basis == PredictionBasis.MODEL_ONLY_V1.value:
@@ -76,12 +75,35 @@ def create_reference_router(settings: Settings, database: Database | None) -> AP
                     if job.prediction_basis == PredictionBasis.BEST_AVAILABLE_FOIARCHIVE_BM25_V1.value
                     else RetrievalTrace
                 )
-                prompt = render_prediction_prompt(example, trace_type.model_validate(job.retrieval_trace))
+                trace = trace_type.model_validate(job.retrieval_trace)
+                prompt = render_prediction_prompt(example, trace)
         except (ValidationError, OSError) as error:
             raise _input_unavailable() from error
         if prompt.sha256 != (job.prediction_payload or {}).get("prompt_sha256"):
             raise _input_unavailable()
+        return prompt, trace
+
+    @router.get("/analysis/{job_id}/model-input")
+    def model_input(job_id: UUID, response: Response) -> dict[str, str]:
+        response.headers["Cache-Control"] = "no-store"
+        prompt, _trace = saved_input(job_id)
         return {"input": prompt.text}
+
+    @router.get("/analysis/{job_id}/sources")
+    def prediction_sources(job_id: UUID, response: Response) -> list[str]:
+        response.headers["Cache-Control"] = "no-store"
+        _, trace = saved_input(job_id)
+        if trace is None:
+            return []
+        ranked = {hit.chunk_id: hit for _, hits in trace.lists.named() for hit in hits}
+        titles = {}
+        for document in trace.documents:
+            for chunk in document.chunks:
+                hit = ranked.get(chunk.chunk_id)
+                if hit is None:
+                    raise _input_unavailable()
+                titles[hit.document_id] = hit.title or hit.document_id
+        return list(titles.values())
 
     @router.post("/analysis/{job_id}:match-reference")
     def compare_reference(

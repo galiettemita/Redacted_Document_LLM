@@ -1,3 +1,4 @@
+import { PredictionSources } from './PredictionSources'
 import type { Passage, Prediction } from '../../types'
 import { predictionProvenanceLabel } from './predictionProvenance'
 
@@ -29,23 +30,27 @@ export function PredictionCard({ passage, prediction, onSelect, comparison }: Pr
           {heading}
         </button>
         {comparison}
+        <PredictionSources prediction={prediction} />
       </article>
     )
   }
   return (
-    <button
-      className="prediction-card"
-      type="button"
-      aria-label={openLabel}
-      onClick={() => onSelect(passage.id)}
-    >
-      <span className="prediction-card-heading">
-        {heading}
-      </span>
-      <span className="prediction-text">{prediction.text}</span>
-      {provenanceLabel ? (
-        <span className="prediction-provenance">{provenanceLabel}</span>
-      ) : null}
-    </button>
+    <article className="prediction-card">
+      <button
+        className="prediction-card-open"
+        type="button"
+        aria-label={openLabel}
+        onClick={() => onSelect(passage.id)}
+      >
+        <span className="prediction-card-heading">
+          {heading}
+        </span>
+        <span className="prediction-text">{prediction.text}</span>
+        {provenanceLabel ? (
+          <span className="prediction-provenance">{provenanceLabel}</span>
+        ) : null}
+      </button>
+      <PredictionSources prediction={prediction} />
+    </article>
   )
 }
