@@ -42,6 +42,23 @@ def test_release_stamp_and_scan_frame_support_a_distant_faint_outline(
     assert count_at(masks, 25 / width, 0.5) == 0
 
 
+@pytest.mark.parametrize(("box_width", "expected"), [(120, 1), (100, 1), (99, 0)])
+def test_unlabeled_release_box_aspect_ratio(box_width, expected):
+    gray = np.full((800, 640), 255, np.uint8)
+    cv2.rectangle(gray, (18, 12), (622, 788), 0, 6)
+    cv2.rectangle(gray, (100, 145), (100 + box_width, 245), 140, 1)
+    masks = targets(gray, [word("Approved for release", x=0.1, y=0.05)])
+    assert count_at(masks, 150 / 640, 195 / 800) == expected
+
+
+@pytest.mark.parametrize(("footer", "expected"), [("Approved for Release", 1), ("Page 2", 0)])
+def test_unframed_square_with_truncated_second_release_stamp(footer, expected):
+    gray = np.full((800, 640), 255, np.uint8)
+    cv2.rectangle(gray, (100, 145), (320, 365), 140, 1)
+    words = [word("Approved for Releas", x=0.2, y=0.05), word(footer, x=0.2, y=0.95)]
+    assert count_at(targets(gray, words), 210 / 640, 255 / 800) == expected
+
+
 def test_blank_cells_in_a_released_scanned_table_are_excluded():
     gray = np.full((800, 640), 255, np.uint8)
     cv2.rectangle(gray, (18, 12), (622, 788), 0, 6)

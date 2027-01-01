@@ -358,3 +358,5 @@
 - [x] Checked the two-page October 6 CIB excerpt pair using consecutive original bulletin pages. The backend detected and prepared two boxes on the first page and one on the second. Neither release ID nor the issue date matched the CIB library screen. One of eight phrase probes located overlapping visible prose in the same-day President’s Daily Brief.
 
 - [x] Prepared and screened corresponding three-page October 18 CIB excerpts. Both identifiers and the CIB inventory date checks were clear, but sampled answer wording on pages one and two also appeared in the indexed President’s Daily Brief. The app scanned all pages and prepared three first-page boxes. The large diplomatic passage on page two needs manual marking; page three provides continuation text.
+
+- [x] Lowered the unlabeled scan-box aspect ratio to 1:1 and recognized a truncated “Approved for Releas” repeat beside an intact release stamp. Verified the live detector on the three-page October 18 CIB: it prepared the large page-two box as Passage 4. All 32 focused mask and outline tests passed, including square, slightly tall, and blank-form cases.

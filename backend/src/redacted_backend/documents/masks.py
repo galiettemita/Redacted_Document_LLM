@@ -466,7 +466,7 @@ def _scan_cutouts(gray, words, regions):
     )
     candidates = {}
     for index, x, y, w, h, bands in regions:
-        if w < 0.065 * width or w < 1.4 * h or h > 0.6 * height:
+        if w < 0.065 * width or w < h or h > 0.6 * height:
             continue
         shape = np.zeros((h, w), np.uint8)
         for l, t, r, b in bands:
@@ -553,6 +553,8 @@ def _scan_cutouts(gray, words, regions):
     # Require other evidence of a scanned release. A release stamp by itself
     # on an ordinary form is insufficient to turn its fields into redactions.
     repeated_release = len(re.findall(r"for.{0,5}release", text)) >= 2
+    if not repeated_release and re.search(r"for.{0,5}release", text):
+        repeated_release = bool(re.search(r"\bapproved for releas\b", text))
     if not (framed or running_pair or wraps or repeated_release):
         return set()
     return set(candidates)
